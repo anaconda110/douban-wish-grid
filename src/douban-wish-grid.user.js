@@ -27,6 +27,11 @@
     collect: '看过'
   });
   const STATUS_ORDER = Object.freeze(['wish', 'do', 'collect']);
+  const HAN_CHARACTER = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+  const KANA_HANGUL_OR_OTHER = /[\u0370-\u03ff\u0400-\u04ff\u3040-\u30ff\uac00-\ud7af]/;
+  const LATIN_LETTER = /[A-Za-z\u00c0-\u024f]/;
+  const TITLE_SEPARATOR = /\s+[\/／]\s+|\s*／\s*/;
+  const PAGE_TITLE_SUFFIX = /\s*[（(]\s*豆瓣\s*[）)]\s*$/;
 
   function detectListStatus() {
     const pathMatch = /^\/people\/[^/]+\/(wish|do|collect)\/?$/.exec(location.pathname);
@@ -674,6 +679,7 @@
 
     const href = titleLink?.getAttribute('href') || picLink?.getAttribute('href') || '';
     const title = cleanText(titleLink?.textContent || poster?.getAttribute('alt') || '');
+    const searchTitle = cleanText(titleLink?.querySelector('em')?.textContent || title);
     const rating = cleanText(ratingNode?.textContent || '');
 
     if (!title) return;
@@ -710,7 +716,7 @@
     }
 
     const actions = item.querySelector('.dw-status-actions') || createStatusActions();
-    ensureSearchActions(actions, title);
+    ensureSearchActions(actions, searchTitle);
 
     const info = item.querySelector('.info');
     if (info) {
@@ -796,7 +802,11 @@
 
   function renderSubjectResources() {
     const heading = document.querySelector('#content h1');
-    const title = primaryTitle(heading?.querySelector('[property="v:itemreviewed"]')?.textContent || '');
+    const headingText = heading?.querySelector('[property="v:itemreviewed"]')?.textContent || '';
+    const pageTitle = preferredPageTitle(headingText);
+    const title = pageTitle
+      ? primaryTitle(pageTitle)
+      : trimOriginalTitle(primaryTitle(headingText));
     if (!heading || !title) return false;
 
     const existing = document.getElementById(SUBJECT_RESOURCES_ID);
@@ -843,9 +853,50 @@
     window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
   }
 
+  function preferredPageTitle(value) {
+    const heading = cleanText(value);
+    const pageTitle = cleanText(document.title).replace(PAGE_TITLE_SUFFIX, '');
+    return pageTitle && heading.startsWith(pageTitle) ? pageTitle : '';
+  }
+
   function primaryTitle(value) {
     const title = cleanText(value);
-    return title.split(/\s+\/\s+/)[0].trim() || title;
+    if (!title) return '';
+
+    const [firstSegment] = title.split(TITLE_SEPARATOR);
+    return cleanText(firstSegment);
+  }
+
+  // 只有回退到 h1 原文时才需要处理“中文名 原名”，h1 形如
+  // “鱿鱼游戏 第一季 오징어 게임”，用空格拼接中文名和原名。
+  function trimOriginalTitle(title) {
+    const words = title.split(' ');
+    let prefixHasHan = HAN_CHARACTER.test(words[0] || '');
+
+    for (let index = 1; index < words.length; index += 1) {
+      if (prefixHasHan && isForeignTitleWord(words[index])) {
+        return trimTrailingNonHan(words.slice(0, index));
+      }
+      prefixHasHan ||= HAN_CHARACTER.test(words[index]);
+    }
+
+    return title;
+  }
+
+  // 假名、韩文、西里尔等文字出现即视为原名；拉丁词只在完全不含汉字时才算，
+  // 以免把“进击的巨人 第三季 Part.2”“高达 G之复国运动”截断。
+  function isForeignTitleWord(word) {
+    return KANA_HANGUL_OR_OTHER.test(word) ||
+      (LATIN_LETTER.test(word) && !HAN_CHARACTER.test(word));
+  }
+
+  // “2001太空漫游 2001: A Space Odyssey”会在“A”处截断，再清掉结尾的“2001:”。
+  function trimTrailingNonHan(words) {
+    let end = words.length;
+    while (end > 1 && !HAN_CHARACTER.test(words[end - 1])) {
+      end -= 1;
+    }
+    return words.slice(0, end).join(' ');
   }
 
   function itemKey(item) {
