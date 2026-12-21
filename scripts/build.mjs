@@ -21,6 +21,11 @@ const extensionZipPath = join(distDirectory, 'douban-wish-grid-extension.zip');
 const packageJson = JSON.parse(readFileSync(packagePath, 'utf8'));
 const source = readFileSync(sourcePath, 'utf8');
 const metadata = parseUserscriptMetadata(source);
+const localSearchUrl = (process.env.LOCAL_SEARCH_URL || '').trim();
+const localSearchLabel = (process.env.LOCAL_SEARCH_LABEL || '本地搜索').trim();
+const buildSource = localSearchUrl
+  ? injectLocalSearchSite(source, localSearchUrl, localSearchLabel)
+  : source;
 const version = packageJson.version;
 const crcTable = Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -36,11 +41,11 @@ for (const key of ['name', 'description', 'version', 'match', 'run-at']) {
   }
 }
 
-const userscript = source.replace(
+const userscript = buildSource.replace(
   /^\/\/ @version\s+.*$/m,
   `// @version      ${version}`
 );
-const contentScript = source.slice(metadata.headerLength).replace(/^\s+/, '');
+const contentScript = buildSource.slice(metadata.headerLength).replace(/^\s+/, '');
 const manifest = {
   manifest_version: 3,
   name: metadata.name,
@@ -87,6 +92,9 @@ const digest = (filePath) =>
   createHash('sha256').update(readFileSync(filePath)).digest('hex');
 
 console.log(`Built Douban Wish Grid v${version}`);
+if (localSearchUrl) {
+  console.log(`  LOCAL_SEARCH_URL -> ${localSearchLabel} ${localSearchUrl}`);
+}
 console.log(`  ${userscriptOutputPath}`);
 console.log(`  ${join(extensionDirectory, 'content.js')}`);
 console.log(`  ${join(extensionDirectory, 'manifest.json')}`);
@@ -114,6 +122,24 @@ function parseUserscriptMetadata(text) {
   }
   result.headerLength = headerMatch[0].length;
   return result;
+}
+
+function injectLocalSearchSite(text, url, label) {
+  const placeholder = 'const LOCAL_SEARCH_SITE = null;';
+  if (!text.includes(placeholder)) {
+    throw new Error('源码中找不到 LOCAL_SEARCH_SITE 占位，无法注入局域网搜索站点');
+  }
+
+  const template = url.includes('{q}') ? url : `${url}{q}`;
+  const site = [
+    'const LOCAL_SEARCH_SITE = {',
+    "    id: 'local',",
+    `    label: ${JSON.stringify(label)},`,
+    `    url: ${JSON.stringify(template)}`,
+    '  };'
+  ].join('\n');
+
+  return text.replace(placeholder, site);
 }
 
 function createZip(entries) {

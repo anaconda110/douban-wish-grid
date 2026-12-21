@@ -14,6 +14,15 @@ npx playwright install chromium
 npm test
 ```
 
+> **Windows 提示**：如果 `npm test` 在 `browser.close()` 处挂住不退出，说明 C 盘 `%TEMP%` 下的 Chromium profile 目录被其他进程占用，Playwright 清理临时目录时会阻塞。把临时目录指到非系统盘再跑即可：
+>
+> ```powershell
+> $env:TMP='D:\tmp\playwright'; $env:TEMP='D:\tmp\playwright'
+> npm test
+> ```
+>
+> CI（Ubuntu）不受影响。
+
 ## 修改原则
 
 - 只修改 `src/douban-wish-grid.user.js` 中的功能源码，不要手工修改 `dist/`。

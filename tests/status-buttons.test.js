@@ -427,6 +427,120 @@ function parseUrlEncoded(body) {
     assert.doesNotMatch(post.body, /share-shuo/);
   }
 
+  // 自定义搜索渠道（localStorage）
+  const encodedPrimary = encodeURIComponent(primaryTitle);
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await page.evaluate(() => {
+    localStorage.setItem('dw-search-sites', JSON.stringify([
+      { id: 'custom-1', label: '小雅', url: 'http://192.168.1.10:5678/search?box={q}' }
+    ]));
+  });
+  await page.addScriptTag({ content: userScript });
+  await page.waitForSelector('.item .dw-status-actions');
+
+  const customOnly = await page.evaluate(() =>
+    [...document.querySelectorAll('.item:first-child .dw-resource-link')].map((link) => ({
+      label: link.textContent,
+      href: link.href
+    }))
+  );
+  assert.deepEqual(customOnly, [{
+    label: '小雅',
+    href: `http://192.168.1.10:5678/search?box=${encodedPrimary}`
+  }], '应只渲染 localStorage 中保存的渠道');
+
+  await page.click('#dw-wish-grid-toolbar .dw-sites-toggle');
+  await page.waitForSelector('#dw-sites-dialog .dw-sites-row');
+  const dialogRows = await page.evaluate(() =>
+    [...document.querySelectorAll('#dw-sites-dialog .dw-sites-row .dw-sites-name')].map((node) => node.textContent)
+  );
+  assert.deepEqual(dialogRows, ['小雅'], '面板应列出当前渠道');
+
+  await page.click('#dw-sites-dialog .dw-sites-remove');
+  await page.waitForFunction(() =>
+    document.querySelectorAll('.item:first-child .dw-resource-link').length === 0
+  );
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('dw-search-sites')),
+    '[]',
+    '移除最后一个渠道后应写入空列表'
+  );
+
+  await page.click('#dw-sites-dialog .dw-sites-reset');
+  await page.waitForFunction(() =>
+    document.querySelectorAll('.item:first-child .dw-resource-link').length === 2
+  );
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('dw-search-sites')),
+    null,
+    '恢复默认应清空本地配置'
+  );
+
+  await page.evaluate(() => {
+    const dialog = document.getElementById('dw-sites-dialog');
+    dialog.querySelector('input[name="label"]').value = '测试站';
+    dialog.querySelector('input[name="url"]').value = 'https://example.com/s/{q}';
+    dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() =>
+    document.querySelectorAll('.item:first-child .dw-resource-link').length === 3
+  );
+  const withCustom = await page.evaluate(() =>
+    [...document.querySelectorAll('.item:first-child .dw-resource-link')].map((link) => ({
+      label: link.textContent,
+      href: link.href
+    }))
+  );
+  assert.deepEqual(withCustom[2], {
+    label: '测试站',
+    href: `https://example.com/s/${encodedPrimary}`
+  }, '新增渠道应即时渲染在最后');
+
+  // 编辑已有渠道
+  await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#dw-sites-dialog .dw-sites-row')];
+    rows[rows.length - 1].querySelector('.dw-sites-edit').click();
+  });
+  await page.waitForFunction(() => {
+    const button = [...document.querySelectorAll('#dw-sites-dialog button')]
+      .find((b) => b.textContent.trim() === '保存修改');
+    return !!button && !button.hidden;
+  });
+  const editPrefill = await page.evaluate(() => ({
+    label: document.querySelector('#dw-sites-dialog input[name="label"]').value,
+    url: document.querySelector('#dw-sites-dialog input[name="url"]').value,
+    cancelVisible: ![...document.querySelectorAll('#dw-sites-dialog button')]
+      .find((b) => b.textContent.trim() === '取消')?.hidden
+  }));
+  assert.deepEqual(editPrefill, {
+    label: '测试站',
+    url: 'https://example.com/s/{q}',
+    cancelVisible: true
+  }, '编辑应回填名称和地址并显示取消');
+
+  await page.evaluate(() => {
+    const dialog = document.getElementById('dw-sites-dialog');
+    dialog.querySelector('input[name="label"]').value = '改名站';
+    dialog.querySelector('input[name="url"]').value = 'https://example.org/q?w={q}';
+    dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.item:first-child .dw-resource-link')].some((a) => a.textContent === '改名站')
+  );
+  const edited = await page.evaluate(() =>
+    [...document.querySelectorAll('.item:first-child .dw-resource-link')].map((link) => ({
+      label: link.textContent,
+      href: link.href
+    }))
+  );
+  assert.equal(edited.length, 3, '编辑不应新增渠道');
+  assert.deepEqual(edited[2], {
+    label: '改名站',
+    href: `https://example.org/q?w=${encodedPrimary}`
+  }, '编辑应更新名称和地址');
+
+  await page.evaluate(() => localStorage.removeItem('dw-search-sites'));
+
   await browser.close();
   console.log(JSON.stringify({
     ok: true,

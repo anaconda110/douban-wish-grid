@@ -50,18 +50,27 @@
   const STYLE_ID = 'dw-wish-grid-style';
   const TOOLBAR_ID = 'dw-wish-grid-toolbar';
   const SUBJECT_RESOURCES_ID = 'dw-subject-resources';
-  const SEARCH_SITES = Object.freeze([
-    Object.freeze({
-      id: 'yuneu',
-      label: '云易搜',
-      searchUrl: (keyword) => `https://so.yuneu.com/s/${encodeURIComponent(keyword)}.html`
-    }),
-    Object.freeze({
-      id: 'goupan',
-      label: '狗盘',
-      searchUrl: (keyword) => `https://goupan.top/s/${encodeURIComponent(keyword)}.html`
-    })
+  // 局域网自建搜索站点（Alist / 小雅等）。默认关闭，公开版本不含任何内网地址。
+  // 启用时设成站点对象，重新构建即可，例如：
+  //   const LOCAL_SEARCH_SITE = {
+  //     id: 'xiaoya',
+  //     label: '小雅',
+  //     url: 'http://192.168.1.10:5678/search?box={q}'
+  //   };
+  // 也可以不改源码，构建时用 LOCAL_SEARCH_URL / LOCAL_SEARCH_LABEL 注入。
+  // 页面上的「搜索渠道」面板会把这些默认值作为初始列表，改动只存在本机浏览器。
+  const LOCAL_SEARCH_SITE = null;
+
+  const DEFAULT_SEARCH_SITES = Object.freeze([
+    Object.freeze({ id: 'yuneu', label: '云易搜', url: 'https://so.yuneu.com/s/{q}.html' }),
+    Object.freeze({ id: 'goupan', label: '狗盘', url: 'https://goupan.top/s/{q}.html' }),
+    ...(LOCAL_SEARCH_SITE ? [Object.freeze(LOCAL_SEARCH_SITE)] : [])
   ]);
+  const SITES_STORAGE_KEY = 'dw-search-sites';
+  const MAX_SEARCH_SITES = 6;
+  const SITES_DIALOG_ID = 'dw-sites-dialog';
+
+  let searchSites = loadSearchSites();
 
   let grid = null;
   let statusText = null;
@@ -442,6 +451,223 @@
         outline-offset: 2px;
       }
 
+      #${TOOLBAR_ID} .dw-toolbar-actions {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 8px;
+      }
+
+      .dw-sites-toggle {
+        padding: 5px 12px;
+        border: 1px solid #d5d5d5;
+        border-radius: 6px;
+        background: #fff;
+        color: #426f9b;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+        cursor: pointer;
+      }
+
+      .dw-sites-toggle:hover {
+        border-color: #8aa8c4;
+        background: #f4f8fb;
+      }
+
+      .dw-sites-toggle:focus-visible {
+        outline: 2px solid #356f9f;
+        outline-offset: 1px;
+      }
+
+      #${SITES_DIALOG_ID} {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(0, 0, 0, 0.42);
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-panel {
+        box-sizing: border-box;
+        width: min(520px, 100%);
+        max-height: calc(100vh - 48px);
+        overflow: auto;
+        padding: 18px 20px 16px;
+        border-radius: 10px;
+        background: #fff;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+        color: #333;
+        font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      #${SITES_DIALOG_ID} h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-close {
+        padding: 3px 10px;
+        border: 1px solid #d5d5d5;
+        border-radius: 6px;
+        background: #fff;
+        color: #666;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 0;
+        border-bottom: 1px solid #f0f0f0;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-name {
+        font-weight: 600;
+        color: #333;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-host {
+        flex: 1 1 auto;
+        overflow: hidden;
+        color: #999;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-remove {
+        flex: 0 0 auto;
+        padding: 2px 8px;
+        border: 1px solid #e2c4c4;
+        border-radius: 5px;
+        background: #fff;
+        color: #b44848;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-remove:hover {
+        border-color: #c97676;
+        background: #fdf4f4;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-edit {
+        flex: 0 0 auto;
+        padding: 2px 8px;
+        border: 1px solid #d5d5d5;
+        border-radius: 5px;
+        background: #fff;
+        color: #426f9b;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-edit:hover {
+        border-color: #8aa8c4;
+        background: #f4f8fb;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-row-editing {
+        background: #f7fafd;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-empty {
+        margin: 8px 0;
+        color: #999;
+        font-size: 13px;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-form-editing {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-form .dw-sites-cancel {
+        padding: 6px 14px;
+        border: 1px solid #d5d5d5;
+        border-radius: 6px;
+        background: #fafafa;
+        color: #666;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #${SITES_DIALOG_ID} input {
+        box-sizing: border-box;
+        min-width: 0;
+        padding: 6px 9px;
+        border: 1px solid #d5d5d5;
+        border-radius: 6px;
+        color: #333;
+        font: inherit;
+      }
+
+      #${SITES_DIALOG_ID} input:focus {
+        border-color: #8aa8c4;
+        outline: none;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-form button {
+        padding: 6px 14px;
+        border: 1px solid #4a84bd;
+        border-radius: 6px;
+        background: #4a84bd;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-error {
+        grid-column: 1 / -1;
+        margin: 0;
+        color: #c33;
+        font-size: 12px;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-error:empty {
+        display: none;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-foot {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-reset {
+        padding: 3px 10px;
+        border: 1px solid #d5d5d5;
+        border-radius: 6px;
+        background: #fafafa;
+        color: #666;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #${SITES_DIALOG_ID} .dw-sites-hint {
+        color: #999;
+        font-size: 12px;
+      }
+
       @media (max-width: 340px) {
         body.dw-wish-grid-mode #content {
           width: calc(100vw - 20px) !important;
@@ -471,7 +697,17 @@
     reloadButton.textContent = '重新加载全部';
     reloadButton.addEventListener('click', loadAllPages);
 
-    toolbar.append(left, reloadButton);
+    const sitesButton = document.createElement('button');
+    sitesButton.type = 'button';
+    sitesButton.className = 'dw-sites-toggle';
+    sitesButton.textContent = '搜索渠道';
+    sitesButton.addEventListener('click', openSearchSitesDialog);
+
+    const actions = document.createElement('div');
+    actions.className = 'dw-toolbar-actions';
+    actions.append(sitesButton, reloadButton);
+
+    toolbar.append(left, actions);
     grid.parentNode.insertBefore(toolbar, grid);
   }
 
@@ -755,7 +991,7 @@
     }
 
     row.textContent = '';
-    for (const site of SEARCH_SITES) {
+    for (const site of searchSites) {
       row.appendChild(createResourceLink(site, keyword));
     }
   }
@@ -764,13 +1000,282 @@
     const link = document.createElement('a');
     link.className = 'dw-resource-link';
     link.dataset.site = site.id;
-    link.href = site.searchUrl(keyword);
+    link.href = siteHref(site, keyword);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = site.label;
     link.title = `在${site.label}搜索《${keyword}》`;
     link.setAttribute('aria-label', link.title);
     return link;
+  }
+
+  function loadSearchSites() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SITES_STORAGE_KEY) || 'null');
+      if (Array.isArray(saved)) {
+        const valid = saved.filter(isValidSearchSite).slice(0, MAX_SEARCH_SITES);
+        // 空列表是有效配置（用户主动删光）；只有全部无效时才回退到默认值。
+        if (saved.length === 0 || valid.length > 0) return valid;
+      }
+    } catch (_) {
+      // 配置损坏时回退到默认渠道。
+    }
+    return DEFAULT_SEARCH_SITES.map((site) => ({ ...site }));
+  }
+
+  function isValidSearchSite(site) {
+    return !!site
+      && typeof site === 'object'
+      && typeof site.id === 'string'
+      && site.id.length > 0
+      && typeof site.label === 'string'
+      && site.label.trim().length > 0
+      && typeof site.url === 'string'
+      && /^https?:\/\//i.test(site.url)
+      && site.url.includes('{q}');
+  }
+
+  function siteHref(site, keyword) {
+    return site.url.split('{q}').join(encodeURIComponent(keyword));
+  }
+
+  function saveSearchSites(sites) {
+    searchSites = sites.slice(0, MAX_SEARCH_SITES);
+    try {
+      localStorage.setItem(SITES_STORAGE_KEY, JSON.stringify(searchSites));
+    } catch (_) {
+      // 写入失败时仅在本次会话生效。
+    }
+    refreshSearchSites();
+  }
+
+  function resetSearchSites() {
+    try {
+      localStorage.removeItem(SITES_STORAGE_KEY);
+    } catch (_) {
+      // 忽略存储错误。
+    }
+    searchSites = DEFAULT_SEARCH_SITES.map((site) => ({ ...site }));
+    refreshSearchSites();
+  }
+
+  function refreshSearchSites() {
+    if (grid) {
+      for (const item of grid.querySelectorAll('.item')) {
+        const actions = item.querySelector('.dw-status-actions');
+        const title = item.querySelector('.dw-caption a')?.textContent || '';
+        ensureSearchActions(actions, title);
+      }
+    }
+    if (isSubjectPage) renderSubjectResources(true);
+  }
+
+  function openSearchSitesDialog() {
+    closeSearchSitesDialog();
+
+    const overlay = document.createElement('div');
+    overlay.id = SITES_DIALOG_ID;
+    overlay.className = 'dw-sites-overlay';
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) closeSearchSitesDialog();
+    });
+
+    const panel = document.createElement('div');
+    panel.className = 'dw-sites-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', '资源搜索渠道');
+
+    const head = document.createElement('div');
+    head.className = 'dw-sites-head';
+    const heading = document.createElement('h2');
+    heading.textContent = '资源搜索渠道';
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'dw-sites-close';
+    closeButton.textContent = '关闭';
+    closeButton.addEventListener('click', closeSearchSitesDialog);
+    head.append(heading, closeButton);
+
+    const list = document.createElement('div');
+    list.className = 'dw-sites-list';
+
+    const form = document.createElement('form');
+    form.className = 'dw-sites-form';
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.name = 'label';
+    labelInput.placeholder = '名称，例如 小雅';
+    labelInput.setAttribute('aria-label', '渠道名称');
+    const urlInput = document.createElement('input');
+    urlInput.type = 'text';
+    urlInput.name = 'url';
+    urlInput.placeholder = '搜索地址，用 {q} 表示关键词';
+    urlInput.setAttribute('aria-label', '搜索地址');
+    const addButton = document.createElement('button');
+    addButton.type = 'submit';
+    addButton.textContent = '添加';
+    const cancelButton = document.createElement('button');
+    cancelButton.type = 'button';
+    cancelButton.className = 'dw-sites-cancel';
+    cancelButton.textContent = '取消';
+    cancelButton.hidden = true;
+    const error = document.createElement('p');
+    error.className = 'dw-sites-error';
+    error.setAttribute('role', 'alert');
+
+    let editingId = null;
+
+    const syncFormMode = () => {
+      form.classList.toggle('dw-sites-form-editing', editingId !== null);
+      addButton.textContent = editingId === null ? '添加' : '保存修改';
+      cancelButton.hidden = editingId === null;
+    };
+
+    const exitEditMode = () => {
+      editingId = null;
+      labelInput.value = '';
+      urlInput.value = '';
+      error.textContent = '';
+      syncFormMode();
+    };
+
+    const renderList = () => {
+      list.textContent = '';
+      if (searchSites.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'dw-sites-empty';
+        empty.textContent = '还没有渠道，在下面添加一个。';
+        list.appendChild(empty);
+      }
+
+      for (const site of searchSites) {
+        const row = document.createElement('div');
+        row.className = 'dw-sites-row';
+        if (site.id === editingId) row.classList.add('dw-sites-row-editing');
+        const name = document.createElement('span');
+        name.className = 'dw-sites-name';
+        name.textContent = site.label;
+        const host = document.createElement('span');
+        host.className = 'dw-sites-host';
+        host.textContent = siteHost(site.url);
+        const editButton = document.createElement('button');
+        editButton.type = 'button';
+        editButton.className = 'dw-sites-edit';
+        editButton.textContent = '编辑';
+        editButton.setAttribute('aria-label', `编辑${site.label}`);
+        editButton.addEventListener('click', () => {
+          editingId = site.id;
+          labelInput.value = site.label;
+          urlInput.value = site.url;
+          error.textContent = '';
+          syncFormMode();
+          renderList();
+          labelInput.focus();
+        });
+        const removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.className = 'dw-sites-remove';
+        removeButton.textContent = '移除';
+        removeButton.setAttribute('aria-label', `移除${site.label}`);
+        removeButton.addEventListener('click', () => {
+          saveSearchSites(searchSites.filter((entry) => entry.id !== site.id));
+          if (editingId === site.id) exitEditMode();
+          renderList();
+        });
+        row.append(name, host, editButton, removeButton);
+        list.appendChild(row);
+      }
+    };
+
+    cancelButton.addEventListener('click', () => {
+      exitEditMode();
+      renderList();
+    });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const label = labelInput.value.trim();
+      const url = urlInput.value.trim();
+      if (!label) {
+        error.textContent = '请填写名称。';
+        return;
+      }
+      if (!/^https?:\/\//i.test(url)) {
+        error.textContent = '地址必须以 http:// 或 https:// 开头。';
+        return;
+      }
+      if (!url.includes('{q}')) {
+        error.textContent = '地址里要用 {q} 占位关键词。';
+        return;
+      }
+      if (editingId === null && searchSites.length >= MAX_SEARCH_SITES) {
+        error.textContent = `最多 ${MAX_SEARCH_SITES} 个渠道。`;
+        return;
+      }
+      if (searchSites.some((site) => site.label === label && site.id !== editingId)) {
+        error.textContent = '已经有一个同名渠道了。';
+        return;
+      }
+
+      if (editingId === null) {
+        saveSearchSites([...searchSites, { id: `custom-${Date.now()}`, label, url }]);
+      } else {
+        saveSearchSites(searchSites.map((site) => (
+          site.id === editingId ? { ...site, label, url } : site
+        )));
+      }
+
+      exitEditMode();
+      renderList();
+    });
+
+    renderList();
+    syncFormMode();
+
+    const foot = document.createElement('div');
+    foot.className = 'dw-sites-foot';
+    const resetButton = document.createElement('button');
+    resetButton.type = 'button';
+    resetButton.className = 'dw-sites-reset';
+    resetButton.textContent = '恢复默认';
+    resetButton.addEventListener('click', () => {
+      resetSearchSites();
+      exitEditMode();
+      renderList();
+    });
+    const hint = document.createElement('span');
+    hint.className = 'dw-sites-hint';
+    hint.textContent = '配置保存在本机浏览器，只对当前豆瓣域名生效。';
+    foot.append(resetButton, hint);
+
+    form.append(labelInput, urlInput, addButton, cancelButton, error);
+    panel.append(head, list, form, foot);
+    overlay.appendChild(panel);
+    (document.body || document.documentElement).appendChild(overlay);
+
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (editingId === null) {
+        closeSearchSitesDialog();
+        return;
+      }
+      exitEditMode();
+      renderList();
+    });
+    labelInput.focus();
+  }
+
+  function closeSearchSitesDialog() {
+    document.getElementById(SITES_DIALOG_ID)?.remove();
+  }
+
+  function siteHost(url) {
+    try {
+      return new URL(url.replace('{q}', 'test')).host;
+    } catch (_) {
+      return url;
+    }
   }
 
   function installSubjectResources() {
@@ -794,13 +1299,13 @@
     window.addEventListener('pagehide', () => window.clearInterval(timer), { once: true });
   }
 
-  function renderSubjectResources() {
+  function renderSubjectResources(force = false) {
     const heading = document.querySelector('#content h1');
     const title = primaryTitle(heading?.querySelector('[property="v:itemreviewed"]')?.textContent || '');
     if (!heading || !title) return false;
 
     const existing = document.getElementById(SUBJECT_RESOURCES_ID);
-    if (existing?.dataset.keyword === title) {
+    if (!force && existing?.dataset.keyword === title) {
       if (existing.previousElementSibling !== heading) {
         heading.insertAdjacentElement('afterend', existing);
       }
@@ -820,9 +1325,16 @@
     label.textContent = '资源搜索：';
     panel.appendChild(label);
 
-    for (const site of SEARCH_SITES) {
+    for (const site of searchSites) {
       panel.appendChild(createResourceLink(site, title));
     }
+
+    const manageButton = document.createElement('button');
+    manageButton.type = 'button';
+    manageButton.className = 'dw-sites-toggle';
+    manageButton.textContent = '管理渠道';
+    manageButton.addEventListener('click', openSearchSitesDialog);
+    panel.appendChild(manageButton);
 
     heading.insertAdjacentElement('afterend', panel);
     return true;
