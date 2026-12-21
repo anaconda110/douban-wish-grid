@@ -22,6 +22,26 @@ const expectedResources = [
   }
 ];
 
+function expectedLinksFor(title) {
+  const keyword = encodeURIComponent(title);
+  return [
+    {
+      site: 'yuneu',
+      label: '云易搜',
+      href: `https://so.yuneu.com/s/${keyword}.html`,
+      target: '_blank',
+      rel: 'noopener noreferrer'
+    },
+    {
+      site: 'goupan',
+      label: '狗盘',
+      href: `https://goupan.top/s/${keyword}.html`,
+      target: '_blank',
+      rel: 'noopener noreferrer'
+    }
+  ];
+}
+
 function parseUrlEncoded(body) {
   return Object.fromEntries(new URLSearchParams(body));
 }
@@ -49,12 +69,68 @@ function parseUrlEncoded(body) {
     <div class="pic"><a href="https://movie.douban.com/subject/1292052/"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="测试影片"></a></div>
     <div class="info"><div class="title"><a href="https://movie.douban.com/subject/1292052/">赘婿·龙蛇篇 / 赘婿 第二季 / 赘婿 动画版第二季</a></div><span class="rating_nums">9.0</span></div>
   </div>
+  <div class="item">
+    <div class="pic"><a href="https://movie.douban.com/subject/4006470/"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="フェアリーテイル"></a></div>
+    <div class="info"><div class="title"><a href="https://movie.douban.com/subject/4006470/"><em>妖精的尾巴 / フェアリーテイル</em> / Fairy Tail</a></div><span class="rating_nums">9.2</span></div>
+  </div>
+  <div class="item">
+    <div class="pic"><a href="https://movie.douban.com/subject/4006471/"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Born for the Spotlight"></a></div>
+    <div class="info"><div class="title"><a href="https://movie.douban.com/subject/4006471/"><em>影后／Born for the Spotlight</em> / 其他译名</a></div><span class="rating_nums">8.4</span></div>
+  </div>
+  <div class="item">
+    <div class="pic"><a href="https://movie.douban.com/subject/4006472/"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="進撃の巨人 Season 3 Part.2"></a></div>
+    <div class="info"><div class="title"><a href="https://movie.douban.com/subject/4006472/"><em>进击的巨人 第三季 Part.2 / 進撃の巨人 Season 3 Part.2</em></a></div><span class="rating_nums">9.6</span></div>
+  </div>
+  <div class="item">
+    <div class="pic"><a href="https://movie.douban.com/subject/9999999/"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt=""></a></div>
+    <div class="info"><div class="title"><a href="https://movie.douban.com/subject/9999999/"></a></div></div>
+  </div>
 </div><div class="paginator"></div></div></body></html>`;
 
   const subjectPage = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>赘婿·龙蛇篇 (豆瓣)</title></head>
 <body><div id="content"><h1><span property="v:itemreviewed">赘婿·龙蛇篇</span> <span class="year">(2025)</span></h1>
 <div class="article">剧情简介</div></div></body></html>`;
+
+  const subjectFixtures = {
+    '37191789': subjectPage,
+    '34812928': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>鱿鱼游戏 第一季（豆瓣）</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">鱿鱼游戏 第一季 오징어 게임</span> <span class="year">(2021)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '1292226': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>2001太空漫游 (豆瓣)</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">2001太空漫游 2001: A Space Odyssey</span> <span class="year">(1968)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '35593344': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣电影</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">奥本海默 Oppenheimer</span> <span class="year">(2023)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '30445924': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣电影</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">1/2的魔法 Onward</span> <span class="year">(2020)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '99999999': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣电影</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">2001太空漫游 2001: A Space Odyssey</span> <span class="year">(1968)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '99999998': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣电影</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">The Shawshank Redemption</span> <span class="year">(1994)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '30293292': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>进击的巨人 第三季 Part.2 (豆瓣)</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">进击的巨人 第三季 Part.2 進撃の巨人 Season 3 Part.2</span> <span class="year">(2019)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '19897541': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>机动战士高达 THE ORIGIN Ⅰ 青瞳的卡斯巴尔 (豆瓣)</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">机动战士高达 THE ORIGIN Ⅰ 青瞳的卡斯巴尔 機動戦士ガンダム THE ORIGIN Ⅰ 青い瞳のキャスバル</span> <span class="year">(2015)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`,
+    '99999997': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣电影</title></head>
+<body><div id="content"><h1><span property="v:itemreviewed">高达 G之复国运动 Gのレコンギスタ</span> <span class="year">(2014)</span></h1>
+<div class="article">剧情简介</div></div></body></html>`
+  };
 
   await page.route('https://movie.douban.com/**', async (route) => {
     const request = route.request();
@@ -97,11 +173,12 @@ function parseUrlEncoded(body) {
 
     const subjectMatch = /^\/subject\/(\d+)\/$/.exec(url.pathname);
     if (subjectMatch && request.method() === 'GET') {
-      if (subjectMatch[1] === '37191789') {
+      const fixture = subjectFixtures[subjectMatch[1]];
+      if (fixture) {
         await route.fulfill({
           status: 200,
           contentType: 'text/html; charset=utf-8',
-          body: subjectPage
+          body: fixture
         });
         return;
       }
@@ -176,7 +253,7 @@ function parseUrlEncoded(body) {
     await page.waitForSelector('.item .dw-status-actions');
 
     const card = await page.evaluate(() => {
-      const item = document.querySelector('.item');
+      const item = document.querySelector('.item[data-movie-id="1292052"]');
       return {
         toolbarTitle: document.querySelector('#dw-wish-grid-toolbar strong')?.textContent,
         status: item.dataset.dwStatus,
@@ -201,6 +278,41 @@ function parseUrlEncoded(body) {
       target: '_blank',
       rel: 'noopener noreferrer'
     })), `${url} 应保留两个资源搜索入口`);
+
+    const titleCases = [
+      ['4006470', '妖精的尾巴 / フェアリーテイル / Fairy Tail', '妖精的尾巴'],
+      ['4006471', '影后／Born for the Spotlight / 其他译名', '影后'],
+      ['4006472', '进击的巨人 第三季 Part.2 / 進撃の巨人 Season 3 Part.2', '进击的巨人 第三季 Part.2']
+    ];
+    for (const [movieId, caption, keyword] of titleCases) {
+      const card = await page.evaluate((id) => {
+        const item = document.querySelector(`.item[data-movie-id="${id}"]`);
+        return {
+          title: item?.querySelector('.dw-caption a')?.textContent,
+          resources: [...(item?.querySelectorAll('.dw-resource-link') || [])].map((link) => ({
+            site: link.dataset.site,
+            label: link.textContent,
+            href: link.href,
+            target: link.target,
+            rel: link.rel
+          }))
+        };
+      }, movieId);
+      assert.equal(card.title, caption, `${url} 卡片标题应保留完整片名`);
+      assert.deepEqual(card.resources, expectedLinksFor(keyword), `${url} 多语言标题应只搜索中文主片名`);
+    }
+
+    const untitledCard = await page.evaluate(() => {
+      const item = [...document.querySelectorAll('.item')].find((node) =>
+        node.querySelector('a[href*="/subject/9999999/"]')
+      );
+      return item ? {
+        caption: item.querySelectorAll('.dw-caption').length,
+        resources: item.querySelectorAll('.dw-resource-link').length,
+        actions: item.querySelectorAll('.dw-status-actions').length
+      } : null;
+    });
+    assert.deepEqual(untitledCard, { caption: 0, resources: 0, actions: 0 }, `${url} 无标题条目不应生成网格组件`);
     matrixResults.push({ url, status });
   }
 
@@ -232,12 +344,39 @@ function parseUrlEncoded(body) {
   assert.equal(subjectResources.toolbar, null, '详情页不应显示收藏列表工具栏');
   assert.equal(subjectResources.statusActions, 0, '详情页不应显示三态按钮');
 
+  const subjectTitleCases = [
+    ['34812928', '鱿鱼游戏 第一季'],
+    ['1292226', '2001太空漫游'],
+    ['35593344', '奥本海默'],
+    ['30445924', '1/2的魔法'],
+    ['99999999', '2001太空漫游'],
+    ['99999998', 'The Shawshank Redemption'],
+    ['30293292', '进击的巨人 第三季 Part.2'],
+    ['19897541', '机动战士高达 THE ORIGIN Ⅰ 青瞳的卡斯巴尔'],
+    ['99999997', '高达 G之复国运动']
+  ];
+  for (const [movieId, keyword] of subjectTitleCases) {
+    await page.goto(`https://movie.douban.com/subject/${movieId}/`);
+    await page.addScriptTag({ content: userScript });
+    await page.waitForSelector('#dw-subject-resources .dw-resource-link');
+    const resources = await page.evaluate(() =>
+      [...document.querySelectorAll('#dw-subject-resources .dw-resource-link')].map((link) => ({
+        site: link.dataset.site,
+        label: link.textContent,
+        href: link.href,
+        target: link.target,
+        rel: link.rel
+      }))
+    );
+    assert.deepEqual(resources, expectedLinksFor(keyword), `详情页 ${movieId} 应只搜索中文主片名`);
+  }
+
   await page.goto('https://movie.douban.com/mine?status=wish');
   await page.addScriptTag({ content: userScript });
   await page.waitForSelector('.item .dw-status-actions');
 
   const initial = await page.evaluate(() => {
-    const item = document.querySelector('.item');
+    const item = document.querySelector('.item[data-movie-id="1292052"]');
     return {
       movieId: item.dataset.movieId,
       status: item.dataset.dwStatus,
@@ -279,20 +418,24 @@ function parseUrlEncoded(body) {
   await page.waitForTimeout(120);
   assert.equal(apiGets.length, apiGetsBeforeResourceClick, '点击资源搜索不应触发现有状态提交');
 
-  await page.click('.item .dw-status-action[data-status="wish"]');
+  await page.click('.item[data-movie-id="1292052"] .dw-status-action[data-status="wish"]');
   await page.waitForTimeout(150);
   assert.equal(apiGets.length, 0, '点击当前状态不应发起请求');
 
-  await page.click('.item .dw-status-action[data-status="collect"]');
+  await page.click('.item[data-movie-id="1292052"] .dw-status-action[data-status="collect"]');
   await page.waitForFunction(() =>
-    [...document.querySelectorAll('.item .dw-status-action')].every((button) => button.disabled)
+    [...document.querySelector('.item[data-movie-id="1292052"]').querySelectorAll('.dw-status-action')].every((button) => button.disabled)
   );
+  const otherCardBusy = await page.evaluate(() =>
+    [...document.querySelectorAll('.item[data-movie-id="4006470"] .dw-status-action')].some((button) => button.disabled)
+  );
+  assert.equal(otherCardBusy, false, '状态提交不应波及其他卡片的按钮');
   assert.equal(apiGets.length, 1, '应发起一次状态表单 GET');
   assert.match(apiGets[0].url, /\/j\/subject\/1292052\/interest\?interest=collect$/);
 
-  await page.waitForFunction(() => document.querySelector('.item')?.dataset.dwStatus === 'collect');
+  await page.waitForFunction(() => document.querySelector('.item[data-movie-id="1292052"]')?.dataset.dwStatus === 'collect');
   const success = await page.evaluate(() => {
-    const item = document.querySelector('.item');
+    const item = document.querySelector('.item[data-movie-id="1292052"]');
     return {
       badge: item.querySelector('.dw-status-badge')?.textContent,
       pressed: [...item.querySelectorAll('.dw-status-action[aria-pressed="true"]')].map((button) => button.dataset.status),
@@ -321,12 +464,12 @@ function parseUrlEncoded(body) {
   assert.match(posts[0].body, /(?:^|&)interest=collect(?:&|$)/);
   assert.doesNotMatch(posts[0].body, /share-shuo/);
 
-  await page.click('.item .dw-status-action[data-status="do"]');
+  await page.click('.item[data-movie-id="1292052"] .dw-status-action[data-status="do"]');
   await page.waitForFunction(() =>
-    document.querySelector('.item .dw-status-message')?.dataset.state === 'error'
+    document.querySelector('.item[data-movie-id="1292052"] .dw-status-message')?.dataset.state === 'error'
   );
   const failed = await page.evaluate(() => {
-    const item = document.querySelector('.item');
+    const item = document.querySelector('.item[data-movie-id="1292052"]');
     const message = item.querySelector('.dw-status-message');
     return {
       status: item.dataset.dwStatus,
@@ -344,8 +487,8 @@ function parseUrlEncoded(body) {
   assert.equal(failed.injectedImages, 0, '错误文本必须按纯文本展示');
   assert.equal(failed.disabled, false);
 
-  await page.click('.item .dw-status-action[data-status="wish"]');
-  await page.waitForFunction(() => document.querySelector('.item')?.dataset.dwStatus === 'wish');
+  await page.click('.item[data-movie-id="1292052"] .dw-status-action[data-status="wish"]');
+  await page.waitForFunction(() => document.querySelector('.item[data-movie-id="1292052"]')?.dataset.dwStatus === 'wish');
   assert.deepEqual(posts[2].fields, {
     ck: 'abc',
     interest: 'wish',
