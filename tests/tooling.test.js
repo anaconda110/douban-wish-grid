@@ -24,10 +24,17 @@ function runBuild(env = {}) {
   });
 }
 
+function cleanReleaseEnv() {
+  const env = { ...process.env };
+  delete env.GITHUB_REF_NAME;
+  return env;
+}
+
 function runReleaseCheck(tag) {
   return spawnSync(process.execPath, [releaseScript, tag], {
     cwd: root,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: cleanReleaseEnv()
   });
 }
 
@@ -99,7 +106,8 @@ try {
   );
   const missing = spawnSync(process.execPath, [tempScript, 'v9.9.9'], {
     cwd: tempRoot,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: cleanReleaseEnv()
   });
   assert.notEqual(missing.status, 0, 'CHANGELOG 缺少版本小节时应失败');
   assert.match(missing.stderr, /缺少 ## \[9\.9\.9\] 小节/);
@@ -107,7 +115,8 @@ try {
   fs.appendFileSync(path.join(tempRoot, 'CHANGELOG.md'), '\n## [9.9.9] - 2026-12-28\n', 'utf8');
   const present = spawnSync(process.execPath, [tempScript, 'v9.9.9'], {
     cwd: tempRoot,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: cleanReleaseEnv()
   });
   assert.equal(present.status, 0, present.stderr);
 } finally {
