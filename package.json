@@ -1,6 +1,6 @@
 {
   "name": "douban-wish-grid",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "description": "豆瓣影视收藏自适应海报网格、自动加载、三态切换与资源搜索用户脚本/浏览器扩展",
   "license": "MIT",
@@ -22,14 +22,16 @@
     "playwright"
   ],
   "scripts": {
-    "check": "node --check src/douban-wish-grid.user.js && node --check scripts/build.mjs && node --check scripts/check-release-version.mjs && node --check tests/status-buttons.test.js",
+    "check": "node --check src/douban-wish-grid.user.js && node --check scripts/build.mjs && node --check scripts/check-release-version.mjs && node --check tests/status-buttons.test.js && node --check tests/tooling.test.js",
+    "lint": "eslint .",
     "build": "node scripts/build.mjs",
-    "test": "npm run check && npm run build && node tests/status-buttons.test.js"
+    "test": "npm run check && npm run lint && npm run build && node tests/tooling.test.js && node tests/status-buttons.test.js"
   },
   "devDependencies": {
-    "playwright": "1.62.1"
+    "eslint": "10.17.0",
+    "playwright": "1.66.1"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19"
   }
 }

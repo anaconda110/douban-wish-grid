@@ -1,0 +1,566 @@
+body.dw-wish-grid-mode #wrapper {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+body.dw-wish-grid-mode #content {
+  box-sizing: border-box;
+  width: calc(100vw - 32px) !important;
+  max-width: none !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+body.dw-wish-grid-mode .grid-16-8 {
+  display: block !important;
+}
+
+body.dw-wish-grid-mode .article {
+  width: 100% !important;
+  float: none !important;
+}
+
+body.dw-wish-grid-mode .aside {
+  display: none !important;
+}
+
+#dw-wish-grid-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-sizing: border-box;
+  margin: 18px 0 22px;
+  padding: 10px 14px;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  background: #fafafa;
+  color: #666;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+#dw-wish-grid-toolbar strong {
+  color: #333;
+  font-weight: 600;
+}
+
+#dw-wish-grid-toolbar button {
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fff;
+  color: #426f9b;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-wish-grid-toolbar button:hover:not(:disabled) {
+  border-color: #8aa8c4;
+  background: #f4f8fb;
+}
+
+#dw-wish-grid-toolbar button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+#dw-wish-grid-toolbar .dw-toolbar-status[data-state="error"] {
+  color: #c33;
+}
+
+body.dw-wish-grid-mode .grid-view {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 28px clamp(16px, 1.1vw, 22px);
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+body.dw-wish-grid-mode .grid-view .item {
+  display: flex !important;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: auto !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  float: none !important;
+  text-align: center;
+}
+
+body.dw-wish-grid-mode .grid-view .item .pic {
+  position: relative;
+  width: 100% !important;
+  margin: 0 0 10px !important;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  background: #f2f2f2;
+}
+
+body.dw-wish-grid-mode .grid-view .item .pic a {
+  display: block !important;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+body.dw-wish-grid-mode .grid-view .item .pic img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+  margin: 0 !important;
+  transition: transform 180ms ease;
+}
+
+body.dw-wish-grid-mode .grid-view .item:hover .pic img {
+  transform: scale(1.025);
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: #4a84bd;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  color: #fff;
+  font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-badge[data-status="do"] {
+  background: #4e8a5c;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-badge[data-status="collect"] {
+  background: #c77934;
+}
+
+body.dw-wish-grid-mode .grid-view .item .info {
+  display: none !important;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 2px;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-caption a {
+  overflow: hidden;
+  color: #3f74a5 !important;
+  text-decoration: none !important;
+  text-overflow: ellipsis;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-caption a:hover {
+  color: #245d92 !important;
+  text-decoration: underline !important;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-caption .dw-rating {
+  flex: 0 0 auto;
+  color: #e67e22;
+  font-size: 14px;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-actions {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 5px;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 3px 2px;
+  border: 1px solid #d7d7d7;
+  border-radius: 4px;
+  background: #fff;
+  color: #666;
+  font: 11px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action:hover:not(:disabled):not([aria-pressed="true"]) {
+  border-color: #9a9a9a;
+  background: #f7f7f7;
+  color: #333;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action[data-status="wish"][aria-pressed="true"] {
+  border-color: #4a84bd;
+  background: #4a84bd;
+  color: #fff;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action[data-status="do"][aria-pressed="true"] {
+  border-color: #4e8a5c;
+  background: #4e8a5c;
+  color: #fff;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action[data-status="collect"][aria-pressed="true"] {
+  border-color: #c77934;
+  background: #c77934;
+  color: #fff;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action:focus-visible {
+  outline: 2px solid #356f9f;
+  outline-offset: 1px;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-action:disabled {
+  cursor: default;
+  opacity: 0.52;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-resource-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 1px;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-resource-link {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 4px;
+  border: 1px dashed #d4dde5;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #54718d !important;
+  font: 10px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  text-align: center;
+  text-decoration: none !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-resource-link:hover {
+  border-color: #91a9bd;
+  background: #eef4f8;
+  color: #315a7d !important;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-resource-link:focus-visible {
+  outline: 2px solid #356f9f;
+  outline-offset: 1px;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-message {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  color: #888;
+  font: 10px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  text-align: left;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-message:empty {
+  display: none;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-message[data-state="success"] {
+  color: #3f7f4c;
+}
+
+body.dw-wish-grid-mode .grid-view .dw-status-message[data-state="error"] {
+  color: #c33;
+}
+
+body.dw-wish-grid-mode .paginator {
+  display: none !important;
+}
+
+#dw-subject-resources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  box-sizing: border-box;
+  margin: 12px 0 18px;
+  padding: 10px 12px;
+  border: 1px solid #e3e3e3;
+  border-radius: 7px;
+  background: #fafafa;
+  color: #666;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+#dw-subject-resources .dw-subject-resources-label {
+  color: #555;
+  font-weight: 600;
+}
+
+#dw-subject-resources .dw-resource-link {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 4px 12px;
+  border: 1px dashed #c8d4df;
+  border-radius: 5px;
+  background: #fff;
+  color: #426f9b !important;
+  text-decoration: none !important;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+#dw-subject-resources .dw-resource-link:hover {
+  border-color: #8aa8c4;
+  background: #eef4f8;
+  color: #245d92 !important;
+}
+
+#dw-subject-resources .dw-resource-link:focus-visible {
+  outline: 2px solid #356f9f;
+  outline-offset: 2px;
+}
+
+#dw-wish-grid-toolbar .dw-toolbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.dw-sites-toggle {
+  padding: 5px 12px;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fff;
+  color: #426f9b;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+}
+
+.dw-sites-toggle:hover {
+  border-color: #8aa8c4;
+  background: #f4f8fb;
+}
+
+.dw-sites-toggle:focus-visible {
+  outline: 2px solid #356f9f;
+  outline-offset: 1px;
+}
+
+#dw-sites-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.42);
+}
+
+#dw-sites-dialog .dw-sites-panel {
+  box-sizing: border-box;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 18px 20px 16px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  color: #333;
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+#dw-sites-dialog .dw-sites-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+#dw-sites-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#dw-sites-dialog .dw-sites-close {
+  padding: 3px 10px;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fff;
+  color: #666;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-sites-dialog .dw-sites-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+#dw-sites-dialog .dw-sites-name {
+  font-weight: 600;
+  color: #333;
+}
+
+#dw-sites-dialog .dw-sites-host {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: #999;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#dw-sites-dialog .dw-sites-remove {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid #e2c4c4;
+  border-radius: 5px;
+  background: #fff;
+  color: #b44848;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-sites-dialog .dw-sites-remove:hover {
+  border-color: #c97676;
+  background: #fdf4f4;
+}
+
+#dw-sites-dialog .dw-sites-edit {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid #d5d5d5;
+  border-radius: 5px;
+  background: #fff;
+  color: #426f9b;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-sites-dialog .dw-sites-edit:hover {
+  border-color: #8aa8c4;
+  background: #f4f8fb;
+}
+
+#dw-sites-dialog .dw-sites-row-editing {
+  background: #f7fafd;
+}
+
+#dw-sites-dialog .dw-sites-empty {
+  margin: 8px 0;
+  color: #999;
+  font-size: 13px;
+}
+
+#dw-sites-dialog .dw-sites-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+#dw-sites-dialog .dw-sites-form-editing {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+}
+
+#dw-sites-dialog .dw-sites-form .dw-sites-cancel {
+  padding: 6px 14px;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fafafa;
+  color: #666;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-sites-dialog input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  color: #333;
+  font: inherit;
+}
+
+#dw-sites-dialog input:focus {
+  border-color: #8aa8c4;
+  outline: none;
+}
+
+#dw-sites-dialog .dw-sites-form button {
+  padding: 6px 14px;
+  border: 1px solid #4a84bd;
+  border-radius: 6px;
+  background: #4a84bd;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-sites-dialog .dw-sites-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #c33;
+  font-size: 12px;
+}
+
+#dw-sites-dialog .dw-sites-error:empty {
+  display: none;
+}
+
+#dw-sites-dialog .dw-sites-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+#dw-sites-dialog .dw-sites-reset {
+  padding: 3px 10px;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fafafa;
+  color: #666;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-sites-dialog .dw-sites-hint {
+  color: #999;
+  font-size: 12px;
+}
+
+@media (max-width: 340px) {
+  body.dw-wish-grid-mode #content {
+    width: calc(100vw - 20px) !important;
+  }
+
+  body.dw-wish-grid-mode .grid-view {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 12px;
+  }
+}

@@ -50,14 +50,14 @@ LOCAL_SEARCH_URL='http://192.168.1.10:5678/search?box=' LOCAL_SEARCH_LABEL='小�
 
 ### 管理搜索渠道（可选）
 
-工具栏和影视详情页都有「搜索渠道」按钮，可以随时增删渠道，不需要重新构建：
+工具栏的「搜索渠道」按钮和影视详情页的「管理渠道」按钮都可以随时增删渠道，不需要重新构建：
 
 - 添加：填名称和搜索地址，地址里的 `{q}` 会被替换成影片主片名
 - 编辑：点每条右侧的「编辑」，名称和地址会回填到表单，改完点「保存修改」
 - 移除：点每条右侧的「移除」
 - 恢复默认：清空本地配置，回到内置渠道
 
-改动保存在本机浏览器的 `localStorage`（键名 `dw-search-sites`，作用域为 `movie.douban.com`），不会上传。地址只接受 `http://` 和 `https://`，最多 6 个渠道；内置渠道作为初始值，清空配置即恢复。
+改动保存在本机浏览器的 `localStorage`（键名 `dw-search-sites`，作用域为 `movie.douban.com`），不会上传。地址只接受 `http://` 和 `https://`，最多 6 个渠道；内置渠道只作为初始值。把渠道全部移除会持久保存空列表（卡片不再显示搜索入口）；只有点「恢复默认」才会清掉本地配置、回到内置渠道。
 
 ## 支持页面
 
@@ -95,7 +95,7 @@ https://movie.douban.com/subject/*
 
 ## 本地开发
 
-要求 Node.js 20 或更高版本。
+要求 Node.js 20.19 或更高版本。
 
 ```bash
 npm ci
@@ -103,7 +103,7 @@ npx playwright install chromium
 npm test
 ```
 
-`npm test` 会依次执行语法检查、构建和 Playwright 模拟回归。测试覆盖三类收藏列表、详情页搜索入口、动态追加卡片、状态切换、失败回滚、403 后刷新 `ck` 重试等路径。
+`npm test` 会依次执行语法检查、ESLint、构建、构建/发布校验脚本测试和 Playwright 模拟回归。测试覆盖三类收藏列表、详情页搜索入口、动态追加卡片、状态切换、失败回滚、403 后刷新 `ck` 重试、请求超时、`Retry-After`、空页停止、并发 403 共享刷新等路径，以及纯函数和构建注入。
 
 只生成产物：
 
@@ -122,7 +122,7 @@ dist/
 └── douban-wish-grid-extension.zip
 ```
 
-`src/douban-wish-grid.user.js` 是唯一功能源码。不要直接修改 `dist/`；版本号由 `package.json` 提供，构建时会同步到用户脚本元数据和扩展清单。
+`src/douban-wish-grid.user.js` 是功能源码，样式维护在 `src/styles.css`，构建时由 `scripts/build.mjs` 注入到用户脚本中。不要直接修改 `dist/`；版本号由 `package.json` 提供，构建时会同步到用户脚本元数据和扩展清单。
 
 ## 项目结构
 

@@ -56,7 +56,31 @@ function parseUrlEncoded(body) {
     ['1292053', 'wish']
   ]);
   const postAttempts = new Map();
+  const listRequestStarts = [];
+  const failListStarts = new Set();
+  const transientListFailures = new Map();
+  const emptyListStarts = new Set();
+  const hangInterestGetMovieIds = new Set();
+  let hangNextGridRequest = false;
   let refreshCkGets = 0;
+
+  const defaultTestConfig = {
+    maxPages: 6,
+    pageConcurrency: 4,
+    requestStaggerMs: 0,
+    networkRetryDelayMs: 10,
+    httpRetryDelayMs: 10,
+    requestTimeoutMs: 500,
+    expose: true
+  };
+
+  async function loadUserScript(overrides = {}) {
+    const config = { ...defaultTestConfig, ...overrides };
+    await page.evaluate((settings) => {
+      window.__DW_WISH_GRID_TEST__ = settings;
+    }, config);
+    await page.addScriptTag({ content: userScript });
+  }
 
   const basePage = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣想看</title></head>
@@ -129,7 +153,10 @@ function parseUrlEncoded(body) {
     '99999997': `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣电影</title></head>
 <body><div id="content"><h1><span property="v:itemreviewed">高达 G之复国运动 Gのレコンギスタ</span> <span class="year">(2014)</span></h1>
-<div class="article">剧情简介</div></div></body></html>`
+<div class="article">剧情简介</div></div></body></html>`,
+    '88888888': `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>迟到详情 (豆瓣)</title></head>
+<body><div id="content"><div class="article">标题稍后出现</div></div></body></html>`
   };
 
   await page.route('https://movie.douban.com/**', async (route) => {
@@ -141,6 +168,45 @@ function parseUrlEncoded(body) {
       /^\/people\/[^/]+\/(?:wish|do|collect)\/?$/.test(url.pathname);
     if (isListPage && request.method() === 'GET') {
       const wantsGrid = url.searchParams.get('mode') === 'grid';
+      if (wantsGrid) {
+        const start = url.searchParams.get('start') || '';
+        listRequestStarts.push(start);
+        if (hangNextGridRequest && start === '0') {
+          hangNextGridRequest = false;
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          try {
+            await route.fulfill({
+              status: 200,
+              contentType: 'text/html; charset=utf-8',
+              body: itemPage
+            });
+          } catch (_) {
+            // 请求超时后已被浏览器中止，忽略迟到的响应。
+          }
+          return;
+        }
+        if (failListStarts.has(start)) {
+          await route.fulfill({ status: 500, body: 'server error' });
+          return;
+        }
+        if (transientListFailures.get(start) > 0) {
+          transientListFailures.set(start, transientListFailures.get(start) - 1);
+          await route.fulfill({
+            status: 429,
+            headers: { 'Retry-After': '0' },
+            body: 'rate limited'
+          });
+          return;
+        }
+        if (emptyListStarts.has(start)) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'text/html; charset=utf-8',
+            body: basePage
+          });
+          return;
+        }
+      }
       await route.fulfill({
         status: 200,
         contentType: 'text/html; charset=utf-8',
@@ -154,6 +220,16 @@ function parseUrlEncoded(body) {
       const movieId = interestMatch[1];
       const currentStatus = statuses.get(movieId) || 'wish';
       apiGets.push({ movieId, url: request.url() });
+      if (hangInterestGetMovieIds.has(movieId)) {
+        hangInterestGetMovieIds.delete(movieId);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        try {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+        } catch (_) {
+          // 请求超时后已被浏览器中止，忽略迟到的响应。
+        }
+        return;
+      }
       await new Promise((resolve) => setTimeout(resolve, 180));
       const html = `<form action="/j/subject/${movieId}/interest" method="post">
         <input type="hidden" name="ck" value="abc">
@@ -212,7 +288,7 @@ function parseUrlEncoded(body) {
           contentType: 'application/json; charset=utf-8',
           body: JSON.stringify({ error: '模拟失败 <img src=x onerror=alert(1)>' })
         });
-      } else if (movieId === '1292053' && attempt === 1) {
+      } else if (['1292053', '1292055', '1292056'].includes(movieId) && attempt === 1) {
         await route.fulfill({
           status: 403,
           contentType: 'text/plain; charset=utf-8',
@@ -249,7 +325,7 @@ function parseUrlEncoded(body) {
 
   for (const [url, status] of listCases) {
     await page.goto(url);
-    await page.addScriptTag({ content: userScript });
+    await loadUserScript();
     await page.waitForSelector('.item .dw-status-actions');
 
     const card = await page.evaluate(() => {
@@ -317,7 +393,7 @@ function parseUrlEncoded(body) {
   }
 
   await page.goto('https://movie.douban.com/subject/37191789/');
-  await page.addScriptTag({ content: userScript });
+  await loadUserScript();
   await page.waitForSelector('#dw-subject-resources .dw-resource-link');
   const subjectResources = await page.evaluate(() => ({
     panelLabel: document.querySelector('#dw-subject-resources .dw-subject-resources-label')?.textContent,
@@ -357,7 +433,7 @@ function parseUrlEncoded(body) {
   ];
   for (const [movieId, keyword] of subjectTitleCases) {
     await page.goto(`https://movie.douban.com/subject/${movieId}/`);
-    await page.addScriptTag({ content: userScript });
+    await loadUserScript();
     await page.waitForSelector('#dw-subject-resources .dw-resource-link');
     const resources = await page.evaluate(() =>
       [...document.querySelectorAll('#dw-subject-resources .dw-resource-link')].map((link) => ({
@@ -372,7 +448,7 @@ function parseUrlEncoded(body) {
   }
 
   await page.goto('https://movie.douban.com/mine?status=wish');
-  await page.addScriptTag({ content: userScript });
+  await loadUserScript();
   await page.waitForSelector('.item .dw-status-actions');
 
   const initial = await page.evaluate(() => {
@@ -578,7 +654,7 @@ function parseUrlEncoded(body) {
       { id: 'custom-1', label: '小雅', url: 'http://192.168.1.10:5678/search?box={q}' }
     ]));
   });
-  await page.addScriptTag({ content: userScript });
+  await loadUserScript();
   await page.waitForSelector('.item .dw-status-actions');
 
   const customOnly = await page.evaluate(() =>
@@ -684,6 +760,392 @@ function parseUrlEncoded(body) {
 
   await page.evaluate(() => localStorage.removeItem('dw-search-sites'));
 
+  // 纯函数与测试钩子
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await loadUserScript();
+  await page.waitForSelector('.item .dw-status-actions');
+  const pureResults = await page.evaluate(() => {
+    const t = window.__dwWishGridTest;
+    return {
+      primaryTitle: [
+        t.primaryTitle('赘婿·龙蛇篇 / 赘婿 第二季 / 赘婿 动画版第二季'),
+        t.primaryTitle('影后／Born for the Spotlight / 其他译名'),
+        t.primaryTitle('   ')
+      ],
+      validSite: [
+        t.isValidSearchSite({ id: 'a', label: 'A', url: 'https://example.com/q?w={q}' }),
+        t.isValidSearchSite(null),
+        t.isValidSearchSite({ id: 'a', label: 'A', url: 'ftp://example.com/{q}' }),
+        t.isValidSearchSite({ id: 'a', label: 'A', url: 'https://example.com/' }),
+        t.isValidSearchSite({ id: '', label: 'A', url: 'https://example.com/{q}' }),
+        t.isValidSearchSite({ id: 'a', label: '   ', url: 'https://example.com/{q}' })
+      ],
+      formErrors: [
+        t.validateSearchSiteForm('', 'https://a/{q}', null),
+        t.validateSearchSiteForm('A', 'ftp://a/{q}', null),
+        t.validateSearchSiteForm('A', 'https://a/', null),
+        t.validateSearchSiteForm('云易搜', 'https://a/{q}', null),
+        t.validateSearchSiteForm('新站', 'https://a/{q}', null)
+      ],
+      interest: [
+        t.readInterestStatus({ interest_status: 'do' }),
+        t.readInterestStatus({ html: '<input name="interest" value="collect" checked>' }),
+        t.readInterestStatus(null)
+      ],
+      trim: [
+        t.trimOriginalTitle('鱿鱼游戏 第一季 오징어 게임'),
+        t.trimOriginalTitle('2001太空漫游 2001: A Space Odyssey'),
+        t.trimOriginalTitle('The Shawshank Redemption')
+      ],
+      foreign: [
+        t.isForeignTitleWord('Part.2'),
+        t.isForeignTitleWord('G之复国运动'),
+        t.isForeignTitleWord('오징어')
+      ],
+      href: t.siteHref({ url: 'https://e.com/s/{q}?x={q}' }, 'a b'),
+      host: t.siteHost('https://example.com/s/{q}'),
+      badHost: t.siteHost('not a url'),
+      retryAfter: [
+        t.retryAfterDelay(new Response('', { status: 429, headers: { 'Retry-After': '2' } }), 700),
+        t.retryAfterDelay(new Response('', { status: 429, headers: { 'Retry-After': '999' } }), 700),
+        t.retryAfterDelay(new Response('', { status: 429, headers: { 'Retry-After': 'soon' } }), 700),
+        t.retryAfterDelay(new Response('', { status: 429 }), 700)
+      ]
+    };
+  });
+  assert.deepEqual(pureResults, {
+    primaryTitle: ['赘婿·龙蛇篇', '影后', ''],
+    validSite: [true, false, false, false, false, false],
+    formErrors: [
+      '请填写名称。',
+      '地址必须以 http:// 或 https:// 开头。',
+      '地址里要用 {q} 占位关键词。',
+      '已经有一个同名渠道了。',
+      ''
+    ],
+    interest: ['do', 'collect', null],
+    trim: ['鱿鱼游戏 第一季', '2001太空漫游', 'The Shawshank Redemption'],
+    foreign: [true, false, true],
+    href: 'https://e.com/s/a%20b?x=a%20b',
+    host: 'example.com',
+    badHost: 'not a url',
+    retryAfter: [2000, 10000, 700, 700]
+  }, '纯函数行为应符合预期');
+
+  // R05: 畸形 cookie 转义不抛异常
+  await page.evaluate(() => {
+    document.cookie = 'ck=%E0%A4%A; path=/';
+  });
+  const malformedCookie = await page.evaluate(() => window.__dwWishGridTest.readCookie('ck'));
+  assert.equal(malformedCookie, '%E0%A4%A', '畸形转义的 cookie 应回退到原始字符串');
+  await page.evaluate(() => {
+    document.cookie = 'ck=; Max-Age=0; path=/';
+  });
+
+  // localStorage 损坏 / 全部无效 / 空列表
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await page.evaluate(() => localStorage.setItem('dw-search-sites', '{not json'));
+  await loadUserScript();
+  await page.waitForSelector('.item .dw-resource-link');
+  const corruptedSites = await page.evaluate(() =>
+    [...document.querySelectorAll('.item:first-child .dw-resource-link')].map((link) => link.dataset.site)
+  );
+  assert.deepEqual(corruptedSites, ['yuneu', 'goupan'], '损坏 JSON 应回退到默认渠道');
+
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await page.evaluate(() => {
+    localStorage.setItem('dw-search-sites', JSON.stringify([
+      { id: 'bad', label: 'Bad', url: 'file:///x/{q}' }
+    ]));
+  });
+  await loadUserScript();
+  await page.waitForSelector('.item .dw-resource-link');
+  const invalidSites = await page.evaluate(() =>
+    [...document.querySelectorAll('.item:first-child .dw-resource-link')].map((link) => link.dataset.site)
+  );
+  assert.deepEqual(invalidSites, ['yuneu', 'goupan'], '全部无效的配置应回退到默认渠道');
+
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await page.evaluate(() => localStorage.setItem('dw-search-sites', '[]'));
+  await loadUserScript();
+  await page.waitForSelector('.item .dw-status-actions');
+  const emptySites = await page.evaluate(() => ({
+    links: document.querySelectorAll('.item:first-child .dw-resource-link').length
+  }));
+  assert.equal(emptySites.links, 0, '空列表是有效配置，不应渲染搜索链接');
+  await page.click('#dw-wish-grid-toolbar .dw-sites-toggle');
+  await page.waitForSelector('#dw-sites-dialog .dw-sites-empty');
+  assert.equal(
+    await page.evaluate(() => document.querySelector('#dw-sites-dialog .dw-sites-empty')?.textContent),
+    '还没有渠道，在下面添加一个。'
+  );
+  await page.click('#dw-sites-dialog .dw-sites-close');
+  await page.evaluate(() => localStorage.removeItem('dw-search-sites'));
+
+  // C04: 无标题条目晚到标题后补全组件
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await loadUserScript();
+  await page.waitForSelector('.item .dw-status-actions');
+  await page.evaluate(() => {
+    const item = document.createElement('div');
+    item.className = 'item';
+    item.dataset.testLate = 'true';
+    item.innerHTML = '<div class="pic"><a href="https://movie.douban.com/subject/7777777/"><img alt=""></a></div><div class="info"><div class="title"><a href="https://movie.douban.com/subject/7777777/"></a></div></div>';
+    document.querySelector('.grid-view').appendChild(item);
+  });
+  await page.waitForTimeout(80);
+  const beforeLateTitle = await page.evaluate(() => {
+    const item = document.querySelector('.item[data-test-late]');
+    return {
+      classified: item.classList.contains('dw-wish-item'),
+      actions: item.querySelectorAll('.dw-status-actions').length
+    };
+  });
+  assert.deepEqual(beforeLateTitle, { classified: false, actions: 0 }, '无标题条目不应提前标记为已处理');
+  await page.evaluate(() => {
+    document.querySelector('.item[data-test-late] .info .title a').textContent = '晚到的标题 / 原名';
+  });
+  await page.waitForSelector('.item[data-movie-id="7777777"] .dw-resource-link');
+  const lateTitle = await page.evaluate(() => {
+    const item = document.querySelector('.item[data-test-late]');
+    return {
+      classified: item.classList.contains('dw-wish-item'),
+      title: item.querySelector('.dw-caption a')?.textContent,
+      resources: [...item.querySelectorAll('.dw-resource-link')].map((link) => link.dataset.site),
+      pressed: item.querySelector('.dw-status-action[aria-pressed="true"]')?.dataset.status,
+      infoRemoved: !!item.querySelector('.info')
+    };
+  });
+  assert.deepEqual(lateTitle, {
+    classified: true,
+    title: '晚到的标题 / 原名',
+    resources: ['yuneu', 'goupan'],
+    pressed: 'wish',
+    infoRemoved: false
+  }, '标题晚到时卡片应补全标题、状态和资源搜索入口');
+
+  // 选择器降级：只有海报 alt 的条目、没有 subject 链接的条目
+  await page.evaluate(() => {
+    const altOnly = document.createElement('div');
+    altOnly.className = 'item';
+    altOnly.dataset.testAlt = 'true';
+    altOnly.innerHTML = '<div class="pic"><a href="https://movie.douban.com/subject/8888888/"><img alt="仅有海报标题"></a></div>';
+    const noId = document.createElement('div');
+    noId.className = 'item';
+    noId.dataset.testNoId = 'true';
+    noId.innerHTML = '<div class="pic"><a href="#"><img alt="没有链接的影片"></a></div>';
+    document.querySelector('.grid-view').append(altOnly, noId);
+  });
+  await page.waitForSelector('.item[data-test-alt] .dw-resource-link');
+  await page.waitForSelector('.item[data-test-no-id] .dw-status-action');
+  const degraded = await page.evaluate(() => {
+    const altOnly = document.querySelector('.item[data-test-alt]');
+    const noId = document.querySelector('.item[data-test-no-id]');
+    return {
+      altTitle: altOnly.querySelector('.dw-caption a')?.textContent,
+      altId: altOnly.dataset.movieId,
+      altResources: altOnly.querySelectorAll('.dw-resource-link').length,
+      noIdMovie: noId.dataset.movieId || null,
+      noIdTitle: noId.querySelector('.dw-caption a')?.textContent,
+      noIdActions: noId.querySelectorAll('.dw-status-action').length
+    };
+  });
+  assert.deepEqual(degraded, {
+    altTitle: '仅有海报标题',
+    altId: '8888888',
+    altResources: 2,
+    noIdMovie: null,
+    noIdTitle: '没有链接的影片',
+    noIdActions: 3
+  }, '缺少标题链接或 subject 链接时应降级生成卡片');
+  const apiBeforeNoId = apiGets.length;
+  await page.click('.item[data-test-no-id] .dw-status-action[data-status="do"]');
+  await page.waitForFunction(() =>
+    document.querySelector('.item[data-test-no-id] .dw-status-message')?.textContent.includes('无法识别影片 ID')
+  );
+  assert.equal(apiGets.length, apiBeforeNoId, '无法识别影片 ID 时不应发起状态请求');
+
+  // R03 / P02: 详情页标题晚到、标题被替换
+  await page.goto('https://movie.douban.com/subject/88888888/');
+  await loadUserScript();
+  await page.waitForTimeout(80);
+  assert.equal(
+    await page.evaluate(() => document.getElementById('dw-subject-resources')),
+    null,
+    '标题出现前不应渲染详情页入口'
+  );
+  await page.evaluate(() => {
+    const h1 = document.createElement('h1');
+    h1.innerHTML = '<span property="v:itemreviewed">迟到详情 / 别名</span> <span class="year">(2026)</span>';
+    document.getElementById('content').prepend(h1);
+  });
+  await page.waitForSelector('#dw-subject-resources .dw-resource-link');
+  const lateSubject = await page.evaluate(() => ({
+    keyword: document.getElementById('dw-subject-resources').dataset.keyword,
+    links: [...document.querySelectorAll('#dw-subject-resources .dw-resource-link')].map((link) => link.dataset.site),
+    position: document.getElementById('dw-subject-resources').previousElementSibling?.tagName
+  }));
+  assert.deepEqual(lateSubject, {
+    keyword: '迟到详情',
+    links: ['yuneu', 'goupan'],
+    position: 'H1'
+  }, '标题晚到时详情页入口应自动出现并紧跟标题');
+
+  await page.evaluate(() => {
+    const old = document.querySelector('#content h1');
+    const h1 = document.createElement('h1');
+    h1.innerHTML = '<span property="v:itemreviewed">替换后的标题</span>';
+    old.replaceWith(h1);
+    document.title = '替换后的标题 (豆瓣)';
+  });
+  await page.waitForFunction(() =>
+    document.getElementById('dw-subject-resources')?.dataset.keyword === '替换后的标题'
+  );
+  const replacedSubject = await page.evaluate(() => ({
+    follows: document.getElementById('dw-subject-resources').previousElementSibling === document.querySelector('#content h1'),
+    href: document.querySelector('#dw-subject-resources .dw-resource-link').href
+  }));
+  assert.equal(replacedSubject.follows, true, '标题被替换后入口应重新紧跟新标题');
+  assert.equal(
+    replacedSubject.href,
+    `https://so.yuneu.com/s/${encodeURIComponent('替换后的标题')}.html`
+  );
+
+  // R01: 列表首屏请求超时后重试，不永久卡在 loading
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  const startsBeforeTimeout = listRequestStarts.length;
+  hangNextGridRequest = true;
+  await loadUserScript({ requestTimeoutMs: 200 });
+  await page.waitForSelector('.item .dw-status-actions');
+  await page.waitForFunction(() => /全部加载完成/.test(
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
+  ), null, { timeout: 5000 });
+  const timeoutListState = await page.evaluate(() => ({
+    status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    reloadDisabled: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.disabled
+  }));
+  assert.match(timeoutListState.status, /全部加载完成/);
+  assert.equal(timeoutListState.reloadDisabled, false, '超时重试后按钮应恢复可用');
+  assert.ok(
+    listRequestStarts.slice(startsBeforeTimeout).filter((start) => start === '0').length >= 2,
+    '首屏请求超时后应重试第 1 页'
+  );
+
+  // R01: 状态表单 GET 超时后给出错误并恢复按钮
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await loadUserScript({ requestTimeoutMs: 200 });
+  await page.waitForSelector('.item .dw-status-actions');
+  hangInterestGetMovieIds.add('4006470');
+  const apiBeforeTimeout = apiGets.length;
+  await page.click('.item[data-movie-id="4006470"] .dw-status-action[data-status="do"]');
+  await page.waitForFunction(() =>
+    document.querySelector('.item[data-movie-id="4006470"] .dw-status-message')?.dataset.state === 'error'
+  );
+  const timeoutUpdateState = await page.evaluate(() => {
+    const item = document.querySelector('.item[data-movie-id="4006470"]');
+    return {
+      text: item.querySelector('.dw-status-message')?.textContent,
+      disabled: [...item.querySelectorAll('.dw-status-action')].some((button) => button.disabled),
+      status: item.dataset.dwStatus
+    };
+  });
+  assert.match(timeoutUpdateState.text, /更新失败：请求超时/);
+  assert.equal(timeoutUpdateState.disabled, false, '超时后状态按钮应恢复可用');
+  assert.equal(timeoutUpdateState.status, 'wish', '超时后应保留原状态');
+  assert.equal(apiGets.length, apiBeforeTimeout + 1);
+
+  // R04 / 失败分支：429 读取 Retry-After 后重试成功；持续 500 时重试一次后报错并恢复按钮
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  const startsBeforeTransient = listRequestStarts.length;
+  transientListFailures.set('5', 1);
+  await loadUserScript({ maxPages: 3 });
+  await page.waitForFunction(() => /全部加载完成/.test(
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
+  ), null, { timeout: 5000 });
+  const transientRequests = listRequestStarts
+    .slice(startsBeforeTransient)
+    .filter((start) => start === '5');
+  assert.equal(transientRequests.length, 2, '429 后应重试一次并成功');
+
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  const startsBeforeFailure = listRequestStarts.length;
+  failListStarts.add('10');
+  await loadUserScript({ maxPages: 5 });
+  await page.waitForFunction(() =>
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state === 'error',
+  null, { timeout: 5000 });
+  const failureState = await page.evaluate(() => ({
+    status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    reloadText: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.textContent,
+    reloadDisabled: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.disabled
+  }));
+  assert.match(failureState.status, /加载中断：豆瓣返回 HTTP 500/);
+  assert.equal(failureState.reloadText, '重新尝试');
+  assert.equal(failureState.reloadDisabled, false, '加载失败后按钮应恢复可用');
+  assert.equal(
+    listRequestStarts.slice(startsBeforeFailure).filter((start) => start === '10').length,
+    2,
+    '单页 500 应重试一次后上报失败'
+  );
+  failListStarts.delete('10');
+
+  // MAX_PAGES 上限与自然结束（空页）停止加载
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await loadUserScript({ maxPages: 3 });
+  await page.waitForFunction(() => /全部加载完成/.test(
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
+  ), null, { timeout: 5000 });
+  const limitState = await page.evaluate(() => ({
+    status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    reloadText: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.textContent
+  }));
+  assert.equal(limitState.status, '全部加载完成，共 5 部（已达到 3 页上限）');
+  assert.equal(limitState.reloadText, '刷新全部');
+
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  const startsBeforeEnd = listRequestStarts.length;
+  emptyListStarts.add('5');
+  await loadUserScript({ maxPages: 6, pageConcurrency: 2 });
+  await page.waitForFunction(() => /全部加载完成/.test(
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
+  ), null, { timeout: 5000 });
+  const endRequests = listRequestStarts.slice(startsBeforeEnd);
+  assert.ok(endRequests.includes('5'), '应请求到空页');
+  assert.ok(!endRequests.includes('15'), '遇到空页后不应继续请求后续批次');
+  emptyListStarts.delete('5');
+
+  // R06: 多卡并发 403 共享一次 ck 刷新
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await loadUserScript();
+  await page.waitForSelector('.item .dw-status-actions');
+  await page.evaluate(() => {
+    for (const id of ['1292055', '1292056']) {
+      const item = document.createElement('div');
+      item.className = 'item';
+      item.innerHTML = `<div class="pic"><a href="https://movie.douban.com/subject/${id}/"><img alt="并发卡片${id}"></a></div><div class="info"><div class="title"><a href="https://movie.douban.com/subject/${id}/">并发卡片${id}</a></div></div>`;
+      document.querySelector('.grid-view').appendChild(item);
+    }
+  });
+  await page.waitForSelector('.item[data-movie-id="1292056"] .dw-status-actions');
+  const refreshBeforeConcurrent = refreshCkGets;
+  const postsBeforeConcurrent = posts.length;
+  await page.evaluate(() => {
+    document.querySelector('.item[data-movie-id="1292055"] .dw-status-action[data-status="do"]').click();
+    document.querySelector('.item[data-movie-id="1292056"] .dw-status-action[data-status="do"]').click();
+  });
+  await page.waitForFunction(() => (
+    document.querySelector('.item[data-movie-id="1292055"]')?.dataset.dwStatus === 'do' &&
+    document.querySelector('.item[data-movie-id="1292056"]')?.dataset.dwStatus === 'do'
+  ), null, { timeout: 5000 });
+  const concurrentPosts = posts.slice(postsBeforeConcurrent);
+  assert.equal(refreshCkGets, refreshBeforeConcurrent + 1, '并发 403 只应刷新一次 ck');
+  assert.equal(concurrentPosts.length, 4, '两张卡片各提交一次并各重试一次');
+  const retryCks = concurrentPosts
+    .filter((post) => post.fields.ck !== 'abc')
+    .map((post) => post.fields.ck);
+  assert.equal(retryCks.length, 2);
+  assert.equal(new Set(retryCks).size, 1, '并发卡片应复用同一次刷新的 ck');
+
   await browser.close();
   console.log(JSON.stringify({
     ok: true,
@@ -696,5 +1158,5 @@ function parseUrlEncoded(body) {
   }, null, 2));
 })().catch((error) => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });
