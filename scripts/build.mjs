@@ -13,6 +13,7 @@ const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(scriptDirectory, '..');
 const packagePath = join(projectRoot, 'package.json');
 const sourcePath = join(projectRoot, 'src', 'douban-wish-grid.user.js');
+const stylesPath = join(projectRoot, 'src', 'styles.css');
 const distDirectory = join(projectRoot, 'dist');
 const extensionDirectory = join(distDirectory, 'douban-wish-grid-extension');
 const userscriptOutputPath = join(distDirectory, 'douban-wish-grid.user.js');
@@ -20,12 +21,14 @@ const extensionZipPath = join(distDirectory, 'douban-wish-grid-extension.zip');
 
 const packageJson = JSON.parse(readFileSync(packagePath, 'utf8'));
 const source = readFileSync(sourcePath, 'utf8');
+const styles = readFileSync(stylesPath, 'utf8');
 const metadata = parseUserscriptMetadata(source);
 const localSearchUrl = (process.env.LOCAL_SEARCH_URL || '').trim();
 const localSearchLabel = (process.env.LOCAL_SEARCH_LABEL || '本地搜索').trim();
+const styledSource = injectStyles(source, styles);
 const buildSource = localSearchUrl
-  ? injectLocalSearchSite(source, localSearchUrl, localSearchLabel)
-  : source;
+  ? injectLocalSearchSite(styledSource, localSearchUrl, localSearchLabel)
+  : styledSource;
 const version = packageJson.version;
 const crcTable = Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -122,6 +125,18 @@ function parseUserscriptMetadata(text) {
   }
   result.headerLength = headerMatch[0].length;
   return result;
+}
+
+function injectStyles(text, css) {
+  const placeholder = "'__DW_WISH_GRID_STYLES__'";
+  if (!text.includes(placeholder)) {
+    throw new Error('源码中找不到样式占位，无法注入 src/styles.css');
+  }
+  if (!css.trim()) {
+    throw new Error('src/styles.css 为空');
+  }
+
+  return text.replace(placeholder, () => JSON.stringify(css));
 }
 
 function injectLocalSearchSite(text, url, label) {
