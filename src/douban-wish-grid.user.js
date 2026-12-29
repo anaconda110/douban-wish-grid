@@ -66,16 +66,18 @@
   const NETWORK_RETRY_DELAY_MS = configNumber(TEST_CONFIG.networkRetryDelayMs, 500);
   const HTTP_RETRY_DELAY_MS = configNumber(TEST_CONFIG.httpRetryDelayMs, 700);
   const RETRY_AFTER_MAX_MS = 10000;
-  const LIST_READY_POLL_MS = 200;
-  const LIST_READY_TIMEOUT_MS = 15000;
+  const LIST_READY_POLL_MS = configNumber(TEST_CONFIG.listReadyPollMs, 200, 1);
+  const LIST_READY_TIMEOUT_MS = configNumber(TEST_CONFIG.listReadyTimeoutMs, 15000, 1);
   const LIST_START_DELAY_MS = 250;
   const STATUS_MESSAGE_MAX_LENGTH = 160;
   const CK_REFRESH_TTL_MS = configNumber(TEST_CONFIG.ckRefreshTtlMs, 5000);
+  const VERIFY_RETRY_DELAY_MS = configNumber(TEST_CONFIG.verifyRetryDelayMs, 800);
   const SUBJECT_LINK_SELECTOR = '.pic a[href*="/subject/"], .info a[href*="/subject/"], a[href*="/subject/"]';
   const SUBJECT_TITLE_LINK_SELECTOR = '.dw-caption a[href*="/subject/"], .info .title a, .info a[href*="/subject/"], .title a';
   const STYLE_ID = 'dw-wish-grid-style';
   const TOOLBAR_ID = 'dw-wish-grid-toolbar';
   const SUBJECT_RESOURCES_ID = 'dw-subject-resources';
+  const GRID_NOTICE_ID = 'dw-grid-notice';
   // 样式维护在 src/styles.css，scripts/build.mjs 构建时注入到下面的占位符。
   const STYLES = '__DW_WISH_GRID_STYLES__';
   // 局域网自建搜索站点（Alist / 小雅等）。默认关闭，公开版本不含任何内网地址。
@@ -106,9 +108,11 @@
   let loading = false;
   let runToken = 0;
   let loadedItems = 0;
+  let retryState = null;
   let ckRefreshCache = null;
   let ckRefreshInFlight = null;
   const seen = new Set();
+  const pageAnchors = new Map();
   const pendingStatusItems = new WeakSet();
 
   injectStyles();
@@ -120,20 +124,61 @@
   }
 
   function startListPage() {
-    const readyTimer = window.setInterval(() => {
-      const candidate = document.querySelector('.grid-view');
-      if (!candidate) return;
+    let readyTimer = null;
+    let timeoutTimer = null;
 
-      window.clearInterval(readyTimer);
+    const stopPolling = () => {
+      if (readyTimer !== null) window.clearInterval(readyTimer);
+      if (timeoutTimer !== null) window.clearTimeout(timeoutTimer);
+      readyTimer = null;
+      timeoutTimer = null;
+    };
+
+    const tryStart = () => {
+      const candidate = document.querySelector('.grid-view');
+      if (!candidate) return false;
+
+      stopPolling();
       grid = candidate;
       grid.addEventListener('click', handleStatusActionClick);
       observeAddedItems(grid);
       document.body.classList.add('dw-wish-grid-mode');
       installToolbar();
       window.setTimeout(() => loadAllPages(), LIST_START_DELAY_MS);
-    }, LIST_READY_POLL_MS);
+      return true;
+    };
 
-    window.setTimeout(() => window.clearInterval(readyTimer), LIST_READY_TIMEOUT_MS);
+    readyTimer = window.setInterval(tryStart, LIST_READY_POLL_MS);
+    timeoutTimer = window.setTimeout(() => {
+      stopPolling();
+      if (!tryStart()) showGridMissingNotice();
+    }, LIST_READY_TIMEOUT_MS);
+  }
+
+  function showGridMissingNotice() {
+    if (document.getElementById(GRID_NOTICE_ID)) return;
+    const container = document.getElementById('content') || document.body;
+    if (!container) return;
+
+    const notice = document.createElement('div');
+    notice.id = GRID_NOTICE_ID;
+    notice.className = 'dw-grid-notice';
+    notice.setAttribute('role', 'status');
+
+    const text = document.createElement('span');
+    text.className = 'dw-grid-notice-text';
+    text.textContent = '未找到收藏列表，网格未启用。可能尚未登录、页面仍在加载或豆瓣页面结构已变化；请确认已登录后刷新页面重试。';
+
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'dw-grid-notice-close';
+    closeButton.textContent = '关闭';
+    closeButton.setAttribute('aria-label', '关闭提示');
+    closeButton.addEventListener('click', () => notice.remove());
+
+    notice.append(text, closeButton);
+    container.insertBefore(notice, container.firstChild);
+    console.warn(`[豆瓣影视收藏网格] ${LIST_READY_TIMEOUT_MS / 1000} 秒内未找到 .grid-view，已停止初始化。`);
   }
 
   function injectStyles() {
@@ -152,13 +197,20 @@
     toolbar.id = TOOLBAR_ID;
 
     const left = document.createElement('div');
+    left.className = 'dw-toolbar-left';
     left.innerHTML = '<strong>豆瓣影视收藏 · 自适应网格</strong> <span class="dw-toolbar-status">准备加载全部…</span>';
     statusText = left.querySelector('.dw-toolbar-status');
 
     reloadButton = document.createElement('button');
     reloadButton.type = 'button';
     reloadButton.textContent = '重新加载全部';
-    reloadButton.addEventListener('click', loadAllPages);
+    reloadButton.addEventListener('click', () => {
+      if (retryState) {
+        void retryFailedPages();
+      } else {
+        void loadAllPages();
+      }
+    });
 
     const sitesButton = document.createElement('button');
     sitesButton.type = 'button';
@@ -180,6 +232,8 @@
     loading = true;
     loadedItems = 0;
     seen.clear();
+    pageAnchors.clear();
+    retryState = null;
     const token = ++runToken;
 
     reloadButton.disabled = true;
@@ -198,13 +252,13 @@
       const results = [firstItems];
       const failures = [];
       let renderIndex = 0;
-      let completedPages = 1;
+      let successfulPages = 1;
       let endReached = pageSize === 0 || firstItems.length < pageSize;
 
       const renderReadyPages = () => {
         while (renderIndex < results.length && results[renderIndex] !== undefined) {
           if (renderIndex === 0) grid.textContent = '';
-          appendItems(results[renderIndex]);
+          appendItems(results[renderIndex], renderIndex);
           renderIndex += 1;
         }
       };
@@ -213,28 +267,25 @@
       setStatus(`第 1 页已显示，正在四路并发加载其余页面… 已加载 ${loadedItems} 部`);
 
       let nextPageIndex = 1;
-      let firstFailure = null;
       const workerCount = Math.max(0, Math.min(PAGE_CONCURRENCY, MAX_PAGES - 1));
       const workers = Array.from({ length: workerCount }, (_, workerIndex) => (async () => {
         await delay(workerIndex * REQUEST_STAGGER_MS);
-        while (!endReached && !firstFailure && nextPageIndex < MAX_PAGES) {
-          if (token !== runToken) return;
+        while (!endReached && token === runToken && nextPageIndex < MAX_PAGES) {
           const pageIndex = nextPageIndex;
           nextPageIndex += 1;
           try {
             const doc = await fetchPage(pageUrl(pageIndex, pageSize));
             if (token !== runToken) return;
-            completedPages += 1;
+            successfulPages += 1;
             results[pageIndex] = extractPageItems(doc);
             if (results[pageIndex].length === 0) endReached = true;
             renderReadyPages();
-            setStatus(`正在加载… 已完成 ${completedPages} 页，已显示 ${loadedItems} 部`);
+            setStatus(`正在加载… 已完成 ${successfulPages} 页，已显示 ${loadedItems} 部`);
           } catch (error) {
             if (token !== runToken) return;
-            completedPages += 1;
+            console.error(`[豆瓣影视收藏网格] 第 ${pageIndex + 1} 页加载失败：`, error);
             failures.push({ pageIndex, error });
             results[pageIndex] = [];
-            firstFailure ||= error;
             renderReadyPages();
           }
         }
@@ -243,14 +294,15 @@
       await Promise.all(workers);
       if (token !== runToken) return;
       renderReadyPages();
+
       if (failures.length > 0) {
-        throw failures[0].error;
+        const failedIndexes = failures.map(({ pageIndex }) => pageIndex).sort((a, b) => a - b);
+        retryState = { pageSize, failedIndexes, successfulPages, endReached };
+        showPartialStatus(successfulPages, failedIndexes);
+        return;
       }
 
-      const reachedLimit = completedPages >= MAX_PAGES;
-      const limitNote = reachedLimit ? `（已达到 ${MAX_PAGES} 页上限）` : '';
-      setStatus(`全部加载完成，共 ${loadedItems} 部${limitNote}`);
-      reloadButton.textContent = '刷新全部';
+      showCompleteStatus(successfulPages, endReached);
     } catch (error) {
       if (token !== runToken) return;
 
@@ -263,6 +315,97 @@
         reloadButton.disabled = false;
       }
     }
+  }
+
+  async function retryFailedPages() {
+    if (!grid || loading || !retryState || retryState.failedIndexes.length === 0) return;
+
+    const { pageSize, failedIndexes, successfulPages, endReached } = retryState;
+    const pending = failedIndexes.slice().sort((a, b) => a - b);
+    loading = true;
+    retryState = null;
+    const token = ++runToken;
+
+    let completed = 0;
+    let retriedSuccess = 0;
+    let retryEndReached = endReached;
+    const failures = [];
+
+    reloadButton.disabled = true;
+    reloadButton.textContent = '重试中…';
+    setStatus(`正在重试失败的 ${pending.length} 页… 已完成 0/${pending.length} 页`);
+
+    try {
+      let next = 0;
+      const workerCount = Math.max(1, Math.min(PAGE_CONCURRENCY, pending.length));
+      const workers = Array.from({ length: workerCount }, (_, workerIndex) => (async () => {
+        await delay(workerIndex * REQUEST_STAGGER_MS);
+        while (next < pending.length) {
+          if (token !== runToken) return;
+          const pageIndex = pending[next];
+          next += 1;
+          try {
+            const doc = await fetchPage(pageUrl(pageIndex, pageSize));
+            if (token !== runToken) return;
+            retriedSuccess += 1;
+            completed += 1;
+            const items = extractPageItems(doc);
+            if (items.length === 0) retryEndReached = true;
+            insertPageItems(pageIndex, items);
+            setStatus(`正在重试失败的页面… 已完成 ${completed}/${pending.length} 页，已显示 ${loadedItems} 部`);
+          } catch (error) {
+            if (token !== runToken) return;
+            completed += 1;
+            console.error(`[豆瓣影视收藏网格] 第 ${pageIndex + 1} 页重试失败：`, error);
+            failures.push({ pageIndex, error });
+            setStatus(`正在重试失败的页面… 已完成 ${completed}/${pending.length} 页，已显示 ${loadedItems} 部`);
+          }
+        }
+      })());
+
+      await Promise.all(workers);
+      if (token !== runToken) return;
+
+      const nextSuccessfulPages = successfulPages + retriedSuccess;
+      if (failures.length > 0) {
+        const nextFailedIndexes = failures
+          .map(({ pageIndex }) => pageIndex)
+          .sort((a, b) => a - b);
+        retryState = {
+          pageSize,
+          failedIndexes: nextFailedIndexes,
+          successfulPages: nextSuccessfulPages,
+          endReached: retryEndReached
+        };
+        showPartialStatus(nextSuccessfulPages, nextFailedIndexes);
+        return;
+      }
+
+      showCompleteStatus(nextSuccessfulPages, retryEndReached);
+    } finally {
+      if (token === runToken) {
+        loading = false;
+        reloadButton.disabled = false;
+      }
+    }
+  }
+
+  function showPartialStatus(successfulPages, failedIndexes) {
+    const failedPagesText = failedIndexes.map((index) => index + 1).join('、');
+    setStatus(
+      `部分完成：成功 ${successfulPages} 页，失败 ${failedIndexes.length} 页（第 ${failedPagesText} 页），已显示 ${loadedItems} 部。点「重试失败页」补齐。`,
+      'warning'
+    );
+    reloadButton.textContent = '重试失败页';
+  }
+
+  function showCompleteStatus(successfulPages, endReached) {
+    if (!endReached && successfulPages >= MAX_PAGES) {
+      setStatus(`已加载到 ${MAX_PAGES} 页上限，共 ${loadedItems} 部，可能还有更多`, 'warning');
+    } else {
+      setStatus(`全部加载完成，共 ${loadedItems} 部`);
+    }
+    reloadButton.textContent = '刷新全部';
   }
 
   function pageUrl(pageIndex, pageSize) {
@@ -297,16 +440,51 @@
     return normalized;
   }
 
-  function appendItems(items) {
+  function appendItems(items, pageIndex) {
     const fragment = document.createDocumentFragment();
+    let firstAppended = null;
     for (const item of items) {
       const key = itemKey(item);
       if (key && seen.has(key)) continue;
       if (key) seen.add(key);
       fragment.appendChild(item);
+      if (!firstAppended) firstAppended = item;
       loadedItems += 1;
     }
+    if (firstAppended && pageIndex !== undefined && !pageAnchors.has(pageIndex)) {
+      pageAnchors.set(pageIndex, firstAppended);
+    }
     grid.appendChild(fragment);
+  }
+
+  function insertPageItems(pageIndex, items) {
+    const appended = [];
+    for (const item of items) {
+      const key = itemKey(item);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      appended.push(item);
+    }
+    if (appended.length === 0) return;
+
+    const fragment = document.createDocumentFragment();
+    for (const item of appended) fragment.appendChild(item);
+    if (!pageAnchors.has(pageIndex)) pageAnchors.set(pageIndex, appended[0]);
+    loadedItems += appended.length;
+
+    let anchor = null;
+    let anchorIndex = Infinity;
+    for (const [index, element] of pageAnchors) {
+      if (index > pageIndex && index < anchorIndex && element.isConnected) {
+        anchor = element;
+        anchorIndex = index;
+      }
+    }
+    if (anchor) {
+      grid.insertBefore(fragment, anchor);
+    } else {
+      grid.appendChild(fragment);
+    }
   }
 
   async function fetchPage(url, attempt = 0) {
@@ -1106,9 +1284,17 @@
       assertDoubanResponse(submitResult.response, '提交状态');
       assertSubmitPayload(submitResult.text, targetStatus);
 
-      const verifiedStatus = await verifyCurrentStatus(movieId);
+      let verifiedStatus = await verifyCurrentStatus(movieId);
       if (verifiedStatus && verifiedStatus !== targetStatus) {
-        throw new Error(`提交后复核仍显示「${STATUS_LABELS[verifiedStatus]}」，请刷新页面重试`);
+        await delay(VERIFY_RETRY_DELAY_MS);
+        verifiedStatus = await verifyCurrentStatus(movieId);
+      }
+
+      if (verifiedStatus && verifiedStatus !== targetStatus) {
+        console.warn('[豆瓣影视收藏网格] 状态已提交，但复核仍显示旧状态：', verifiedStatus);
+        setItemStatus(item, targetStatus);
+        setStatusMessage(item, '已提交，待刷新确认，请刷新页面核对最新状态。', 'warning');
+        return;
       }
 
       setItemStatus(item, targetStatus);

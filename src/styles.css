@@ -65,6 +65,15 @@ body.dw-wish-grid-mode .aside {
   opacity: 0.6;
 }
 
+#dw-wish-grid-toolbar .dw-toolbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#dw-wish-grid-toolbar .dw-toolbar-status[data-state="warning"] {
+  color: #8a5a00;
+}
+
 #dw-wish-grid-toolbar .dw-toolbar-status[data-state="error"] {
   color: #c33;
 }
@@ -272,7 +281,7 @@ body.dw-wish-grid-mode .grid-view .dw-resource-link:focus-visible {
 body.dw-wish-grid-mode .grid-view .dw-status-message {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
-  color: #888;
+  color: #666;
   font: 10px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
   text-align: left;
 }
@@ -285,12 +294,62 @@ body.dw-wish-grid-mode .grid-view .dw-status-message[data-state="success"] {
   color: #3f7f4c;
 }
 
+body.dw-wish-grid-mode .grid-view .dw-status-message[data-state="warning"] {
+  color: #8a5a00;
+}
+
 body.dw-wish-grid-mode .grid-view .dw-status-message[data-state="error"] {
   color: #c33;
 }
 
 body.dw-wish-grid-mode .paginator {
   display: none !important;
+}
+
+#dw-grid-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #e5c98f;
+  border-radius: 7px;
+  background: #fffaf0;
+  color: #6b4a00;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+#dw-grid-notice .dw-grid-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#dw-grid-notice .dw-grid-notice-close {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #d5d5d5;
+  border-radius: 6px;
+  background: #fff;
+  color: #426f9b;
+  font: inherit;
+  cursor: pointer;
+}
+
+#dw-grid-notice .dw-grid-notice-close:hover {
+  border-color: #8aa8c4;
+  background: #f4f8fb;
+}
+
+#dw-grid-notice .dw-grid-notice-close:focus-visible {
+  outline: 2px solid #356f9f;
+  outline-offset: 1px;
 }
 
 #dw-subject-resources {

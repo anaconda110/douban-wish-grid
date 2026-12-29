@@ -61,7 +61,9 @@ function parseUrlEncoded(body) {
   const transientListFailures = new Map();
   const emptyListStarts = new Set();
   const hangInterestGetMovieIds = new Set();
+  const staleVerifies = new Map();
   let hangNextGridRequest = false;
+  let missingGridNext = false;
   let refreshCkGets = 0;
 
   const defaultTestConfig = {
@@ -85,6 +87,10 @@ function parseUrlEncoded(body) {
   const basePage = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣想看</title></head>
 <body><div id="content"><div class="grid-view"></div><div class="paginator"></div></div></body></html>`;
+
+  const missingGridPage = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>我的豆瓣</title></head>
+<body><div id="content"><h1>我的豆瓣 · 影视收藏</h1><div class="article">收藏列表区域</div></div></body></html>`;
 
   const itemPage = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>豆瓣想看</title></head>
@@ -168,6 +174,15 @@ function parseUrlEncoded(body) {
       /^\/people\/[^/]+\/(?:wish|do|collect)\/?$/.test(url.pathname);
     if (isListPage && request.method() === 'GET') {
       const wantsGrid = url.searchParams.get('mode') === 'grid';
+      if (!wantsGrid && missingGridNext) {
+        missingGridNext = false;
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: missingGridPage
+        });
+        return;
+      }
       if (wantsGrid) {
         const start = url.searchParams.get('start') || '';
         listRequestStarts.push(start);
@@ -220,6 +235,17 @@ function parseUrlEncoded(body) {
       const movieId = interestMatch[1];
       const currentStatus = statuses.get(movieId) || 'wish';
       apiGets.push({ movieId, url: request.url() });
+      if (url.searchParams.has('_') && staleVerifies.has(movieId)) {
+        const stale = staleVerifies.get(movieId);
+        stale.remaining -= 1;
+        if (stale.remaining <= 0) staleVerifies.delete(movieId);
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json; charset=utf-8',
+          body: JSON.stringify({ interest_status: stale.status, tags: [] })
+        });
+        return;
+      }
       if (hangInterestGetMovieIds.has(movieId)) {
         hangInterestGetMovieIds.delete(movieId);
         await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -646,6 +672,87 @@ function parseUrlEncoded(body) {
     assert.doesNotMatch(post.body, /share-shuo/);
   }
 
+  // C01: 复核短暂旧状态 → 延迟 800ms 重试一次后确认成功
+  await page.evaluate(() => {
+    for (const id of ['1292060', '1292061']) {
+      const item = document.createElement('div');
+      item.className = 'item';
+      item.innerHTML = `<div class="pic"><a href="https://movie.douban.com/subject/${id}/"><img alt="复核卡片${id}"></a></div><div class="info"><div class="title"><a href="https://movie.douban.com/subject/${id}/">复核卡片${id}</a></div></div>`;
+      document.querySelector('.grid-view').appendChild(item);
+    }
+  });
+  await page.waitForSelector('.item[data-movie-id="1292061"] .dw-status-action');
+  staleVerifies.set('1292060', { remaining: 1, status: 'wish' });
+  const apiBeforeVerifyRetry = apiGets.length;
+  const verifyRetryStartedAt = Date.now();
+  await page.click('.item[data-movie-id="1292060"] .dw-status-action[data-status="do"]');
+  await page.waitForFunction(() => {
+    const item = document.querySelector('.item[data-movie-id="1292060"]');
+    return item?.dataset.dwStatus === 'do'
+      && item.querySelector('.dw-status-message')?.textContent === '状态已更新并确认。';
+  }, null, { timeout: 5000 });
+  const verifyRetryElapsed = Date.now() - verifyRetryStartedAt;
+  assert.ok(verifyRetryElapsed >= 700, `复核不一致后应延迟重试（实际 ${verifyRetryElapsed}ms）`);
+  const retryRecovered = await page.evaluate(() => {
+    const item = document.querySelector('.item[data-movie-id="1292060"]');
+    const message = item.querySelector('.dw-status-message');
+    return {
+      status: item.dataset.dwStatus,
+      badge: item.querySelector('.dw-status-badge')?.textContent,
+      message: message?.textContent,
+      messageState: message?.dataset.state,
+      disabled: [...item.querySelectorAll('.dw-status-action')].some((button) => button.disabled)
+    };
+  });
+  assert.deepEqual(retryRecovered, {
+    status: 'do',
+    badge: '在看',
+    message: '状态已更新并确认。',
+    messageState: 'success',
+    disabled: false
+  }, '复核重试一致后应正常提示并更新卡片');
+  const verifyRetryGets = apiGets
+    .slice(apiBeforeVerifyRetry)
+    .filter((get) => get.movieId === '1292060' && get.url.includes('_='));
+  assert.equal(verifyRetryGets.length, 2, '复核不一致时应只重试复核一次');
+
+  // C01: 重试后仍不一致 → 黄色「已提交，待刷新确认」并更新卡片为目标状态
+  staleVerifies.set('1292061', { remaining: 5, status: 'wish' });
+  const apiBeforeMismatch = apiGets.length;
+  await page.click('.item[data-movie-id="1292061"] .dw-status-action[data-status="do"]');
+  await page.waitForFunction(() =>
+    document.querySelector('.item[data-movie-id="1292061"] .dw-status-message')?.dataset.state === 'warning',
+  null, { timeout: 5000 });
+  const mismatchState = await page.evaluate(() => {
+    const item = document.querySelector('.item[data-movie-id="1292061"]');
+    const message = item.querySelector('.dw-status-message');
+    const baseMessage = document.querySelector('.item[data-movie-id="4006470"] .dw-status-message');
+    return {
+      status: item.dataset.dwStatus,
+      badge: item.querySelector('.dw-status-badge')?.textContent,
+      pressed: [...item.querySelectorAll('.dw-status-action[aria-pressed="true"]')].map((button) => button.dataset.status),
+      message: message?.textContent,
+      messageState: message?.dataset.state,
+      messageColor: window.getComputedStyle(message).color,
+      baseMessageColor: window.getComputedStyle(baseMessage).color,
+      disabled: [...item.querySelectorAll('.dw-status-action')].some((button) => button.disabled)
+    };
+  });
+  assert.deepEqual(mismatchState, {
+    status: 'do',
+    badge: '在看',
+    pressed: ['do'],
+    message: '已提交，待刷新确认，请刷新页面核对最新状态。',
+    messageState: 'warning',
+    messageColor: 'rgb(138, 90, 0)',
+    baseMessageColor: 'rgb(102, 102, 102)',
+    disabled: false
+  }, '复核仍不一致时应按黄色待确认处理并更新卡片');
+  const mismatchVerifyGets = apiGets
+    .slice(apiBeforeMismatch)
+    .filter((get) => get.movieId === '1292061' && get.url.includes('_='));
+  assert.equal(mismatchVerifyGets.length, 2, '复核仍不一致时也只重试一次');
+
   // 自定义搜索渠道（localStorage）
   const encodedPrimary = encodeURIComponent(primaryTitle);
   await page.goto('https://movie.douban.com/mine?status=wish');
@@ -1017,14 +1124,14 @@ function parseUrlEncoded(body) {
   hangNextGridRequest = true;
   await loadUserScript({ requestTimeoutMs: 200 });
   await page.waitForSelector('.item .dw-status-actions');
-  await page.waitForFunction(() => /全部加载完成/.test(
+  await page.waitForFunction(() => /已加载到 6 页上限/.test(
     document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
   ), null, { timeout: 5000 });
   const timeoutListState = await page.evaluate(() => ({
     status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
     reloadDisabled: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.disabled
   }));
-  assert.match(timeoutListState.status, /全部加载完成/);
+  assert.match(timeoutListState.status, /已加载到 6 页上限，共 5 部/);
   assert.equal(timeoutListState.reloadDisabled, false, '超时重试后按钮应恢复可用');
   assert.ok(
     listRequestStarts.slice(startsBeforeTimeout).filter((start) => start === '0').length >= 2,
@@ -1054,53 +1161,96 @@ function parseUrlEncoded(body) {
   assert.equal(timeoutUpdateState.status, 'wish', '超时后应保留原状态');
   assert.equal(apiGets.length, apiBeforeTimeout + 1);
 
-  // R04 / 失败分支：429 读取 Retry-After 后重试成功；持续 500 时重试一次后报错并恢复按钮
+  // R04 / 失败分支：429 读取 Retry-After 后重试成功
   await page.goto('https://movie.douban.com/mine?status=wish');
   const startsBeforeTransient = listRequestStarts.length;
   transientListFailures.set('5', 1);
   await loadUserScript({ maxPages: 3 });
-  await page.waitForFunction(() => /全部加载完成/.test(
-    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
-  ), null, { timeout: 5000 });
+  await page.waitForFunction(() =>
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state === 'warning',
+  null, { timeout: 5000 });
   const transientRequests = listRequestStarts
     .slice(startsBeforeTransient)
     .filter((start) => start === '5');
   assert.equal(transientRequests.length, 2, '429 后应重试一次并成功');
 
+  // C02: 单页持续 500 时继续加载其余页，汇总「部分完成」并只重试失败页
   await page.goto('https://movie.douban.com/mine?status=wish');
   const startsBeforeFailure = listRequestStarts.length;
   failListStarts.add('10');
   await loadUserScript({ maxPages: 5 });
   await page.waitForFunction(() =>
-    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state === 'error',
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state === 'warning',
   null, { timeout: 5000 });
-  const failureState = await page.evaluate(() => ({
+  const partialState = await page.evaluate(() => ({
     status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    statusState: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state,
     reloadText: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.textContent,
-    reloadDisabled: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.disabled
+    reloadDisabled: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.disabled,
+    cards: document.querySelectorAll('.grid-view .item').length
   }));
-  assert.match(failureState.status, /加载中断：豆瓣返回 HTTP 500/);
-  assert.equal(failureState.reloadText, '重新尝试');
-  assert.equal(failureState.reloadDisabled, false, '加载失败后按钮应恢复可用');
+  assert.deepEqual(partialState, {
+    status: '部分完成：成功 4 页，失败 1 页（第 3 页），已显示 5 部。点「重试失败页」补齐。',
+    statusState: 'warning',
+    reloadText: '重试失败页',
+    reloadDisabled: false,
+    cards: 5
+  }, '单页失败后应继续加载并显示部分完成');
+  const failureRequests = listRequestStarts.slice(startsBeforeFailure);
   assert.equal(
-    listRequestStarts.slice(startsBeforeFailure).filter((start) => start === '10').length,
+    failureRequests.filter((start) => start === '10').length,
     2,
-    '单页 500 应重试一次后上报失败'
+    '单页 500 应重试一次后记为失败页'
+  );
+  assert.ok(
+    failureRequests.includes('15') && failureRequests.includes('20'),
+    '失败页之后的页面应继续请求'
   );
   failListStarts.delete('10');
 
-  // MAX_PAGES 上限与自然结束（空页）停止加载
+  const startsBeforeRetry = listRequestStarts.length;
+  await page.click('#dw-wish-grid-toolbar .dw-toolbar-actions button:last-child');
+  await page.waitForFunction(() =>
+    /已加载到 5 页上限/.test(
+      document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
+    ),
+  null, { timeout: 5000 });
+  const retriedState = await page.evaluate(() => ({
+    status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    statusState: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state,
+    reloadText: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.textContent,
+    reloadDisabled: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.disabled,
+    cards: document.querySelectorAll('.grid-view .item').length
+  }));
+  assert.deepEqual(retriedState, {
+    status: '已加载到 5 页上限，共 5 部，可能还有更多',
+    statusState: 'warning',
+    reloadText: '刷新全部',
+    reloadDisabled: false,
+    cards: 5
+  }, '重试失败页补齐后应回到完成状态');
+  assert.deepEqual(
+    listRequestStarts.slice(startsBeforeRetry),
+    ['10'],
+    '点「重试失败页」应只请求失败的页面'
+  );
+
+  // C03: 真到 MAX_PAGES 上限 → 黄色预警；自然结束（空页）→ 不报上限
   await page.goto('https://movie.douban.com/mine?status=wish');
   await loadUserScript({ maxPages: 3 });
-  await page.waitForFunction(() => /全部加载完成/.test(
-    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
-  ), null, { timeout: 5000 });
+  await page.waitForFunction(() =>
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state === 'warning',
+  null, { timeout: 5000 });
   const limitState = await page.evaluate(() => ({
     status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    statusState: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state,
     reloadText: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.textContent
   }));
-  assert.equal(limitState.status, '全部加载完成，共 5 部（已达到 3 页上限）');
-  assert.equal(limitState.reloadText, '刷新全部');
+  assert.deepEqual(limitState, {
+    status: '已加载到 3 页上限，共 5 部，可能还有更多',
+    statusState: 'warning',
+    reloadText: '刷新全部'
+  }, '真正到页数上限时应显示黄色预警');
 
   await page.goto('https://movie.douban.com/mine?status=wish');
   const startsBeforeEnd = listRequestStarts.length;
@@ -1109,10 +1259,82 @@ function parseUrlEncoded(body) {
   await page.waitForFunction(() => /全部加载完成/.test(
     document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent || ''
   ), null, { timeout: 5000 });
+  const naturalState = await page.evaluate(() => ({
+    status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    statusState: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state
+  }));
+  assert.deepEqual(naturalState, {
+    status: '全部加载完成，共 5 部',
+    statusState: ''
+  }, '自然结束不应报页数上限');
   const endRequests = listRequestStarts.slice(startsBeforeEnd);
   assert.ok(endRequests.includes('5'), '应请求到空页');
   assert.ok(!endRequests.includes('15'), '遇到空页后不应继续请求后续批次');
   emptyListStarts.delete('5');
+
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  const startsBeforeEmptyLimit = listRequestStarts.length;
+  emptyListStarts.add('10');
+  await loadUserScript({ maxPages: 3 });
+  await page.waitForFunction(() =>
+    document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent === '全部加载完成，共 5 部',
+  null, { timeout: 5000 });
+  const emptyLimitState = await page.evaluate(() => ({
+    status: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.textContent,
+    statusState: document.querySelector('#dw-wish-grid-toolbar .dw-toolbar-status')?.dataset.state,
+    reloadText: document.querySelectorAll('#dw-wish-grid-toolbar .dw-toolbar-actions button')[1]?.textContent
+  }));
+  assert.deepEqual(emptyLimitState, {
+    status: '全部加载完成，共 5 部',
+    statusState: '',
+    reloadText: '刷新全部'
+  }, '第 MAX_PAGES 页恰好为空页自然结束时不应报上限');
+  const emptyLimitRequests = listRequestStarts.slice(startsBeforeEmptyLimit);
+  assert.ok(emptyLimitRequests.includes('10'), '应请求到最后一页的空页');
+  emptyListStarts.delete('10');
+
+  // R02: 找不到 .grid-view 超时后 → 页面顶部黄色提示条 + 44×44 关闭按钮
+  missingGridNext = true;
+  await page.goto('https://movie.douban.com/mine?status=wish');
+  await loadUserScript({ listReadyTimeoutMs: 120, listReadyPollMs: 20 });
+  await page.waitForSelector('#dw-grid-notice', { timeout: 3000 });
+  const gridNotice = await page.evaluate(() => {
+    const content = document.getElementById('content');
+    const notice = document.getElementById('dw-grid-notice');
+    const text = notice.querySelector('.dw-grid-notice-text');
+    const close = notice.querySelector('.dw-grid-notice-close');
+    const closeRect = close.getBoundingClientRect();
+    return {
+      firstChild: content.firstElementChild === notice,
+      role: notice.getAttribute('role'),
+      text: text?.textContent,
+      closeText: close?.textContent,
+      closeLabel: close?.getAttribute('aria-label'),
+      closeWidth: Math.round(closeRect.width),
+      closeHeight: Math.round(closeRect.height),
+      noticeColor: window.getComputedStyle(notice).color,
+      noticeBackground: window.getComputedStyle(notice).backgroundColor,
+      gridMode: document.body.classList.contains('dw-wish-grid-mode'),
+      toolbar: document.getElementById('dw-wish-grid-toolbar'),
+      statusActions: document.querySelectorAll('.dw-status-action').length
+    };
+  });
+  assert.deepEqual(gridNotice, {
+    firstChild: true,
+    role: 'status',
+    text: '未找到收藏列表，网格未启用。可能尚未登录、页面仍在加载或豆瓣页面结构已变化；请确认已登录后刷新页面重试。',
+    closeText: '关闭',
+    closeLabel: '关闭提示',
+    closeWidth: 44,
+    closeHeight: 44,
+    noticeColor: 'rgb(107, 74, 0)',
+    noticeBackground: 'rgb(255, 250, 240)',
+    gridMode: false,
+    toolbar: null,
+    statusActions: 0
+  }, '找不到收藏列表超时后应显示提示条与 44×44 关闭按钮');
+  await page.click('#dw-grid-notice .dw-grid-notice-close');
+  assert.equal(await page.evaluate(() => document.getElementById('dw-grid-notice')), null, '点关闭应移除提示条');
 
   // R06: 多卡并发 403 共享一次 ck 刷新
   await page.goto('https://movie.douban.com/mine?status=wish');
